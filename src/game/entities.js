@@ -4,9 +4,11 @@ import { ITEMS } from './rules.js';
 import * as P from '../world/props.js';
 import { materials, plaqueMaterial } from '../gfx/materials.js';
 import { makeFlame } from '../gfx/fx.js';
-import { softDot, hairTexture } from '../gfx/textures.js';
+import { softDot, sandStreaks } from '../gfx/textures.js';
 import { Zombie, Boss } from './enemies.js';
 import { Entity } from './base.js';
+import { Figure, FaceBird } from './scares.js';
+import { model, has, sculptData } from '../world/models.js';
 
 export { Entity };
 
@@ -25,7 +27,7 @@ function wallSide(L, spec) {
 function mountOnWall(obj, spec, side, inset = 0.02) {
   const cx = (spec.c + 0.5) * CELL, cz = (spec.r + 0.5) * CELL;
   obj.position.set(cx + DV[side][0] * (CELL / 2 - inset), obj.position.y, cz + DV[side][1] * (CELL / 2 - inset));
-  obj.rotation.y = YAW[OPP[side]];
+  obj.rotation.y = YAW[side]; // wall-mounted props are modelled facing +z
 }
 
 class Static extends Entity {
@@ -177,6 +179,7 @@ export class Door extends Entity {
   }
 }
 
+const REST = 0.42; // lever arm leans out of the wall, and swings down when pulled
 class Lever extends Entity {
   constructor(L, spec) {
     super(L, spec);
@@ -186,19 +189,19 @@ class Lever extends Entity {
     mountOnWall(this.group, spec, wallSide(L, spec), 0.02);
     this.focus = new T.Vector3().copy(this.group.position).setY(1.4);
     this.focusRadius = 0.5;
-    this.a = -0.55; this.target = -0.55; this.pulled = false;
+    this.a = REST; this.target = REST; this.pulled = false;
   }
   interaction() {
     if (this.pulled) return null;
     return { label: `拉下「${this.spec.label}」字机关`, action: () => this.pull() };
   }
   pull() {
-    this.pulled = true; this.target = 0.9;
+    this.pulled = true; this.target = 2.25;
     this.L.sfx('lever', { pos: this.focus });
     this.L.after(0.35, () => this.L.emit('lever', this));
   }
   reset(delay = 0) {
-    this.L.after(delay, () => { if (!this.pulled) return; this.pulled = false; this.target = -0.55; this.L.sfx('click', { pos: this.focus }); });
+    this.L.after(delay, () => { if (!this.pulled) return; this.pulled = false; this.target = REST; this.L.sfx('click', { pos: this.focus }); });
   }
   update(dt) { this.a += (this.target - this.a) * Math.min(1, dt * 10); this.arm.rotation.x = this.a; }
 }
@@ -207,7 +210,7 @@ class Statue extends Entity {
   constructor(L, spec) {
     super(L, spec);
     this.base = new T.Group(); this.group.add(this.base);
-    P.cyl(this.group, 0.72, 0.78, 0.12, materials().stoneDark, 0, 0.06, 0, 20);
+    P.cyl(this.group, 0.76, 0.82, 0.1, materials().stoneDark, 0, 0.05, 0, 36);
     this.base.add(P.guardianBeast());
     this.base.position.y = 0.1;
     this.facing = spec.facing ?? 0;
@@ -245,15 +248,15 @@ export class Coffin extends Entity {
   constructor(L, spec) {
     super(L, spec);
     this.mergeable = true;
-    const { group, lid } = P.coffin(spec.style || 'lacquer');
-    this.lid = lid; this.model = group;
+    const { group, lid, lidY } = P.coffin(spec.style || 'lacquer');
+    this.lid = lid; this.lidY = lidY; this.model = group;
     this.group.add(group);
     this.group.rotation.y = YAW[spec.dir || 'n'];
     const ns = !spec.dir || spec.dir === 'n' || spec.dir === 's';
     L.addCollider({ x: spec.x, z: spec.z, hw: ns ? 0.55 : 1.3, hd: ns ? 1.3 : 0.55 });
     if (spec.star) {
       const stele = new T.Group(); stele.position.set(0, 0, -1.65); this.group.add(stele);
-      P.box(stele, 0.62, 0.9, 0.14, materials().carved, 0, 0.45, 0);
+      P.box(stele, 0.62, 0.9, 0.14, materials().carved, 0, 0.45, 0); P.box(stele, 0.8, 0.12, 0.3, materials().stoneDark, 0, 0.06, 0);
       const pl = new T.Mesh(new T.PlaneGeometry(0.5, 0.25), plaqueMaterial(spec.star, '#2a2620', '#c8b07a'));
       pl.position.set(0, 0.72, -0.075); pl.rotation.y = Math.PI; stele.add(pl);
       for (let i = 0; i < 2; i++) { const t = P.talismanStrip(); t.position.set(-0.2 + i * 0.4, 0.28, -0.6 + i * 1.1); t.rotation.set(-Math.PI / 2, 0, 0.2 - i * 0.4); this.lid.add(t); }
@@ -280,7 +283,7 @@ export class Coffin extends Entity {
           this.L.spawn(Pickup, { ...loot, type: 'pickup', x: s.x + (loot === s.extra ? 0.15 : -0.1), z: s.z + (loot === s.extra ? 0.5 : -0.3), c: s.c, r: s.r, y: 0.28 });
         }
       } else {
-        const bones = P.skeleton(s.c * 13 + s.r); bones.position.y = 0.2; bones.scale.setScalar(0.9); this.group.add(bones);
+        const bones = P.remains('skeleton-lying'); bones.position.y = 0.19; bones.scale.setScalar(0.98); this.group.add(bones);
       }
       this.L.emit('coffin:open', this);
     });
@@ -296,7 +299,7 @@ export class Coffin extends Entity {
     this.anim = Math.min(1, this.anim + dt * (this.violent ? 2.2 : 0.8));
     const e = this.anim;
     this.lid.position.x = e * 0.9 * (this.violent ? 1.5 : 1);
-    this.lid.position.y = 0.84 + Math.sin(e * Math.PI) * (this.violent ? 0.6 : 0.1) - (e > 0.8 ? (e - 0.8) * 3.5 : 0);
+    this.lid.position.y = this.lidY + Math.sin(e * Math.PI) * (this.violent ? 0.6 : 0.1) - (e > 0.8 ? (e - 0.8) * 3.5 : 0);
     this.lid.rotation.z = -e * (this.violent ? 1.4 : 0.55);
     if (this.anim >= 1) { this.state = 'open'; this.L.sfx('thunk', { pos: this.focus }); }
   }
@@ -395,13 +398,13 @@ class Sarcophagus extends Entity {
     super(L, spec);
     this.mergeable = true;
     const M = materials();
-    P.box(this.group, 4, 0.4, 5.4, M.stoneDark, 0, 0.2, 0);
+    P.box(this.group, 4, 0.2, 5.4, M.stoneDark, 0, 0.1, 0); P.box(this.group, 3.7, 0.2, 5.1, M.stone, 0, 0.3, 0);
     P.box(this.group, 3.4, 0.2, 4.8, M.carved, 0, 0.5, 0);
     const { group, lid } = P.sarcophagus();
     group.position.y = 0.6;
     this.lid = lid;
     this.group.add(group);
-    for (const [x, z] of [[-1.9, -2.6], [1.9, -2.6], [-1.9, 2.6], [1.9, 2.6]]) { const t = P.talismanStrip(); t.position.set(x * 0.55, 2.3, z * 0.6); this.group.add(t); }
+    for (const [x, z] of [[-1.9, -2.6], [1.9, -2.6], [-1.9, 2.6], [1.9, 2.6]]) { const t = P.talismanStrip(); t.position.set(x * 0.58, 2.1, z * 0.62); t.rotation.y = x > 0 ? Math.PI / 2 : -Math.PI / 2; this.group.add(t); }
     L.addCollider({ x: spec.x, z: spec.z, hw: 1.2, hd: 1.9 });
     this.focus = new T.Vector3(spec.x, 1.6, spec.z);
     this.focusRadius = 1.6;
@@ -419,7 +422,7 @@ class Sarcophagus extends Entity {
     if (this.lidAnim === undefined || this.lidAnim >= 1) return;
     this.lidAnim = Math.min(1, this.lidAnim + dt * 1.8);
     const e = this.lidAnim;
-    this.lid.position.set(e * 2.3, 1.6 + Math.sin(e * Math.PI) * 1.4 - (e > 0.85 ? (e - 0.85) * 10 : 0), 0);
+    this.lid.position.set(e * 2.3, 1.4 + Math.sin(e * Math.PI) * 1.4 - (e > 0.85 ? (e - 0.85) * 10 : 0), 0);
     this.lid.rotation.z = -e * 1.5;
     if (this.lidAnim >= 1) { this.L.shake(0.7); this.L.sfx('slam', { pos: this.focus }); }
   }
@@ -682,11 +685,11 @@ class SandPipe extends Entity {
     super(L, spec);
     const M = materials(), h = floorAt(L.grid, spec.c, spec.r).h;
     const hole = new T.Mesh(new T.CircleGeometry(0.35, 12), M.black); hole.rotation.x = Math.PI / 2; hole.position.y = h - 0.01; this.group.add(hole);
-    const streaks = hairTexture().clone();
+    const streaks = sandStreaks().clone();
     streaks.wrapS = streaks.wrapT = T.RepeatWrapping; streaks.repeat.set(2, 2); streaks.needsUpdate = true;
-    const mat = new T.MeshLambertMaterial({ color: 0x8a7453, alphaMap: streaks, transparent: true, opacity: 0.9, depthWrite: false, side: T.DoubleSide });
+    const mat = new T.MeshLambertMaterial({ color: 0x9a8054, alphaMap: streaks, transparent: true, opacity: 0.95, depthWrite: false, side: T.DoubleSide });
     this.streaks = streaks;
-    this.stream = new T.Mesh(new T.CylinderGeometry(0.12, 0.22, h, 12, 1, true), mat);
+    this.stream = new T.Mesh(new T.CylinderGeometry(0.11, 0.2, h, 20, 1, true), mat);
     this.stream.position.y = h / 2; this.stream.visible = false;
     this.group.add(this.stream);
     this.h = h;
@@ -694,7 +697,7 @@ class SandPipe extends Entity {
   update(dt) {
     const sand = this.L.sand, on = sand.active && !sand.draining;
     this.stream.visible = on;
-    this.streaks.offset.y += dt * 1.6;
+    this.streaks.offset.y += dt * 2.6;
     if (on) {
       this.stream.scale.x = this.stream.scale.z = 0.9 + Math.random() * 0.2;
       if (Math.random() < 0.5) this.L.smoke.emit({ x: this.spec.x + (Math.random() - 0.5) * 0.4, y: sand.y + 0.05, z: this.spec.z + (Math.random() - 0.5) * 0.4, vx: (Math.random() - 0.5), vy: 0.6, vz: (Math.random() - 0.5), life: 1.2, size: 0.15, grow: 0.5, r: 0.32, g: 0.27, b: 0.2, a: 0.3, drag: 1 });
@@ -768,9 +771,9 @@ export function createEntity(L, spec) {
     case 'bones': return new Static(L, spec, P.bonePile(spec.c * 11 + spec.r));
     case 'skeleton': { const e = new Static(L, spec, P.skeleton(spec.c + spec.r * 3, spec.pose)); const side = wallSide(L, spec); e.group.position.x += DV[side][0] * 0.6; e.group.position.z += DV[side][1] * 0.6; e.group.rotation.y = YAW[OPP[side]]; return e; }
     case 'rubble': return new Static(L, spec, P.rubble(spec.c * 3 + spec.r, spec.big ? 22 : 8, spec.big ? 0.95 : 0.6));
-    case 'coffinDecor': { const c = P.coffin('stone'); return new Static(L, spec, c.group, [0.55, 1.3]); }
+    case 'coffinDecor': { const c = P.coffin('stone'); return new Static(L, spec, c.group, [0.75, 1.2]); }
     case 'slab': { const s = P.flipTile(); return new Static(L, spec, s); }
-    case 'pitCorpse': { const s = P.explorerCorpse(9); s.position.y = -4; s.rotation.z = 0.3; const e = new Static(L, spec, s); const spk = P.spikeBed(1.7, 5); spk.position.y = -4; e.group.add(spk); return e; }
+    case 'pitCorpse': { const s = P.remains('skeleton-armor'); s.position.y = -3.5; s.rotation.z = 0.2; const e = new Static(L, spec, s); const spk = P.spikeBed(1.7, 5); spk.position.y = -4; e.group.add(spk); return e; }
     case 'wallLamp': {
       const w = P.wallLamp(spec.kind || 'fire');
       const e = new Static(L, spec, w.group);
@@ -782,6 +785,17 @@ export function createEntity(L, spec) {
     case 'brazier': {
       const b = P.brazier(); const e = new Static(L, spec, b.group, [0.35, 0.35]);
       L.lights.add({ position: new T.Vector3(spec.x, b.lightHeight, spec.z), color: 0xff8a40, intensity: 14, distance: 12, flicker: 0.25 });
+      return e;
+    }
+    case 'figure': return new Figure(L, spec);
+    case 'facebird': return new FaceBird(L, spec);
+    case 'model': { // any sculpt by name
+      const g = new T.Group(); if (has(spec.name)) g.add(model(spec.name, { scale: spec.scale || 1, glow: spec.glow ?? 0, tint: spec.tint ?? (spec.name === 'skullwall' ? 0xa8a090 : 0xffffff) })); if (spec.name === 'skullwall') { const k = (spec.c * 7 + spec.r) % 4; g.children[0]?.scale.set(k % 2 ? -1 : 1, 0.94 + k * 0.05, 1); g.children[0]?.rotation.set((k - 1.5) * 0.02, 0, (k - 1.5) * 0.012); const b = P.bonePile(spec.c + spec.r * 3); b.position.set((k - 1.5) * 0.3, 0, -0.55); b.scale.setScalar(0.9); g.add(b); } g.position.y = spec.y || 0; g.rotation.set(spec.rx || 0, spec.yaw || 0, spec.rz || 0); const e = new Static(L, { ...spec }, g, spec.solid && [spec.solid[0], spec.solid[1], spec.solid[2]]); return e;
+    }
+    case 'light': L.lights.add({ position: new T.Vector3(spec.x, spec.y ?? 2, spec.z), color: spec.color ?? 0xff9a50, intensity: spec.intensity ?? 8, distance: spec.distance ?? 10, flicker: spec.flicker ?? 0.1, priority: spec.priority ?? 1, halo: 0 }); return new Entity(L, spec);
+    case 'bronzetree': {
+      const g = new T.Group(); g.add(model('bronzetree', { glow: 0x9fffd8 })); const e = new Static(L, spec, g, [0.8, 0.8, true]), k = spec.yaw || 0; g.rotation.y = k;
+      for (const [x, y, z] of sculptData('bronzetree').meta.flowers) { const q = new T.Vector3(x, 0, z).applyAxisAngle(new T.Vector3(0, 1, 0), k); L.spawn(FaceBird, { type: 'facebird', x: spec.x + q.x, z: spec.z + q.z, y, yaw: Math.atan2(-q.x, -q.z), scale: 1.25 }); }
       return e;
     }
     case 'web': return new Static(L, spec, P.cobweb());

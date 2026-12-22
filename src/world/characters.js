@@ -1,173 +1,99 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { materials } from '../gfx/materials.js';
-import { add, sphere, box, cyl, tube, torus, cached } from './props.js';
+import { fxTime } from '../gfx/fx.js';
+import { mulberry32 } from '../core/rng.js';
+import { sculptMesh, sculptSkinned, sculptMaterial, sculptData } from '../gfx/sculpt.js';
+import { itemModel } from './props.js';
 
-// Articulated undead (粽子). Joints are Groups so the AI can pose them procedurally.
-function limb(parent, len, r0, r1, mat, x, y, z) {
-  const j = new T.Group(); j.position.set(x, y, z); parent.add(j);
-  const g = new T.CapsuleGeometry((r0 + r1) / 2, len, 4, 8).translate(0, -len / 2, 0);
-  add(j, g, mat);
-  return j;
+// Undead (血尸 / 粽子 / 尸王) assembled from sculpted, skinned body + head, with strand-card hair.
+const LOOK = {
+  blood: { body: 'xueshi-body', head: 'xueshi-head', mat: { detailScale: 6, detail: 0.6, wet: 0.5, sss: 0.3, tint: 0xa89a96 }, headMat: { detailScale: 9, detail: 0.5, wet: 0.55, sss: 0.3, tint: 0xa89a96 }, hair: [22, 0.26, 0x050202], style: 'blood' },
+  robe: { body: 'zongzi-body', head: 'zongzi-head', mat: { detailScale: 6, detail: 0.8, tint: 0x857d76 }, headMat: { detailScale: 9, detail: 1, sss: 0.1, glow: 0x9fb8a0, tint: 0x645c52, rough: 1.2 }, hair: [190, 0.62, 0x0d0a08], style: 'robe' },
+  armor: { body: 'shiwang-body', head: 'shiwang-head', mat: { detailScale: 6, detail: 0.7 }, headMat: { detailScale: 8, detail: 0.6, glow: 0x59ffc0 }, hair: [90, 0.6, 0x4a4640], style: 'king' },
+};
+const hairMats = new Map();
+function hairMat(c) { if (!hairMats.has(c)) { const m = materials().hair.clone(); m.color.set(c); m.onBeforeCompile = materials().hair.onBeforeCompile; m.customProgramCacheKey = () => 'hair'; hairMats.set(c, m); } return hairMats.get(c); }
+
+// Ribbons rooted on the scalp, parted in the middle, falling past the shoulders and over the face.
+function hairCards(count, length, seed = 5, style = 'robe') {
+  const r = mulberry32(seed), pos = [], nor = [], uv = [], idx = [], C = [0, 0.092, 0.008], R = [0.08, 0.077, 0.099], SEG = 7;
+  for (let i = 0; i < count; i++) {
+    let a = r() * Math.PI * 2; if (style === 'king') a = Math.PI + (r() - 0.5) * 3.4; else if (-Math.cos(a) < -0.45 && r() < 0.55) a += Math.PI; // thin veil over the face
+    const el = 0.12 + r() * 1.35, front = -Math.cos(a) < -0.45, sx = Math.sin(a) * Math.cos(el), sz = -Math.cos(a) * Math.cos(el), sy = Math.sin(el), len = length * (0.55 + r() * 0.6) * (front ? 0.72 : 1), w = (front ? 0.007 : 0.012) + r() * (front ? 0.01 : 0.02);
+    let p = [C[0] + sx * R[0], C[1] + sy * R[1], C[2] + sz * R[2]], side = sx >= 0 ? 1 : -1, base = pos.length / 3, t = [Math.cos(a), 0, Math.sin(a)];
+    const out = [sx, 0.15, sz], ol = Math.hypot(...out), curl = (r() - 0.5) * 0.5, hang = 0.004 + r() * 0.018;
+    for (let k = 0; k <= SEG; k++) {
+      const u = k / SEG, ww = w * (1 - u * 0.35); for (const q of [-1, 1]) { pos.push(p[0] + t[0] * ww * q, p[1], p[2] + t[2] * ww * q); nor.push(out[0] / ol, out[1] / ol, out[2] / ol); uv.push((i * 0.37) % 0.6 + (q + 1) * 0.16, 1 - u); }
+      if (k < SEG) { const b = base + k * 2; idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+      // Step down, sliding around the skull ellipsoid while beside it, then free fall.
+      const st = len / SEG; p = [p[0] + (front ? side * 0.006 : 0) + Math.sin(k * 1.3 + i) * 0.004 * curl * 4, p[1] - st * (k === 0 ? 0.55 : 0.97), p[2] + (front ? -0.002 : 0.004) + Math.cos(k * 1.1 + i) * 0.004 * curl];
+      const e = [(p[0] - C[0]) / (R[0] + hang), (p[1] - C[1]) / (R[1] + hang), (p[2] - C[2]) / (R[2] + hang)], d = Math.hypot(...e); const lower = p[1] < C[1] - 0.04;
+      if (d < 1 && !lower) { p = [C[0] + e[0] / d * (R[0] + hang), C[1] + e[1] / d * (R[1] + hang), C[2] + e[2] / d * (R[2] + hang)]; }
+      else if (lower) { const h = Math.hypot(p[0], p[2] - 0.0), min = 0.082 + hang * 0.8 + (p[1] < -0.07 ? Math.min(0.09, (-0.07 - p[1]) * 0.55) : 0); if (h < min && h > 1e-4) { p[0] *= min / h; p[2] *= min / h; } }
+    }
+  }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.userData.shared = true; return g;
 }
+const hairGeo = new Map();
 
 export function zombieModel(variant = 'robe', scale = 1) {
-  const M = materials(), root = new T.Group(), body = new T.Group();
-  root.add(body);
-  const skin = variant === 'blood' ? M.corpseRed : M.corpse;
-  const robe = variant === 'blood' ? M.clothRed : variant === 'armor' ? M.boss : M.clothBlue;
-  const robeMat = robe.clone(); robeMat.side = T.DoubleSide;
-  const hips = new T.Group(); hips.position.y = 0.95; body.add(hips);
-  const spine = new T.Group(); spine.position.y = 0.08; hips.add(spine);
-  // Shrunken torso under a torn burial robe (寿衣) with gold trim.
-  sphere(spine, 0.19, skin, 0, 0.34, 0.02, 1.0, 1.45, 0.72);
-  const robeGeo = new T.CylinderGeometry(0.23, 0.38, 1.0, 14, 4, true);
-  const rp = robeGeo.attributes.position;
-  for (let i = 0; i < rp.count; i++) {
-    const y = rp.getY(i);
-    if (y < -0.3) rp.setY(i, y - Math.abs(Math.sin(i * 1.7)) * 0.2);
-    rp.setX(i, rp.getX(i) * (1 + Math.sin(i * 2.3) * 0.04)); rp.setZ(i, rp.getZ(i) * (1 + Math.cos(i * 1.9) * 0.04));
-  }
-  robeGeo.computeVertexNormals();
-  add(spine, robeGeo, robeMat, 0, 0.1, 0);
-  sphere(spine, 0.24, robe, 0, 0.5, 0, 1.12, 0.45, 0.78);
-  const collar = add(spine, new T.ConeGeometry(0.14, 0.16, 12, 1, true), robeMat, 0, 0.64, 0); collar.rotation.x = Math.PI;
-  const neck = new T.Group(); neck.position.set(0, 0.68, -0.03); spine.add(neck);
-  cyl(neck, 0.045, 0.055, 0.14, skin, 0, 0.04, 0, 8);
-  const head = new T.Group(); head.position.y = 0.17; neck.add(head);
-  // Gaunt skull-like head: sunken cheeks, deep eye sockets, faint pale pupils.
-  sphere(head, 0.13, skin, 0, 0.03, 0.005, 0.88, 1.12, 1.0);
-  sphere(head, 0.1, skin, 0, -0.06, -0.03, 0.8, 0.7, 0.85);
-  for (const s of [-1, 1]) {
-    sphere(head, 0.042, M.black, s * 0.048, 0.04, -0.1, 1, 0.85, 0.55, 10);
-    sphere(head, 0.011, M.eye, s * 0.046, 0.038, -0.122, 1, 1, 0.4, 6);
-    sphere(head, 0.03, skin, s * 0.075, -0.015, -0.085, 1, 0.7, 0.8, 8);
-    sphere(head, 0.03, skin, s * 0.125, 0.02, 0, 0.4, 1, 0.8, 8);
-  }
-  box(head, 0.022, 0.05, 0.03, skin, 0, 0.0, -0.125).rotation.x = -0.25;
-  // Long dishevelled hair: an alpha-cut curtain around the skull plus loose strands over the face.
-  const curtain = new T.CylinderGeometry(0.128, 0.165, 0.55, 18, 6, true, Math.PI * 1.24, Math.PI * 1.52);
-  const cp = curtain.attributes.position;
-  for (let i = 0; i < cp.count; i++) { const y = cp.getY(i); if (y < 0.1) cp.setY(i, y - Math.abs(Math.sin(i * 12.9898) * 43758.5453 % 1) * 0.16 * (0.1 - y)); }
-  curtain.computeVertexNormals();
-  add(head, curtain, M.hair, 0, -0.13, 0.015);
-  add(head, cached('hairCap', () => new T.SphereGeometry(0.138, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55)), M.hair, 0, 0.035, 0.012);
-  for (const [x, len, tilt] of [[-0.045, 0.34, 0.12], [0.03, 0.42, -0.08], [0.07, 0.28, -0.2]]) {
-    const strand = add(head, cached('strand' + len, () => new T.PlaneGeometry(0.05, len, 1, 4).translate(0, -len / 2, 0)), M.hair, x, 0.12, -0.132);
-    strand.rotation.set(0.12, 0, tilt);
-  }
-  const jaw = new T.Group(); jaw.position.set(0, -0.07, -0.05); head.add(jaw);
-  box(jaw, 0.085, 0.035, 0.09, skin, 0, -0.02, -0.02);
-  for (let i = 0; i < 6; i++) box(jaw, 0.011, 0.022, 0.01, M.bone, -0.03 + i * 0.012, 0.004, -0.066);
-  for (let i = 0; i < 6; i++) box(head, 0.011, 0.02, 0.01, M.bone, -0.03 + i * 0.012, -0.075, -0.118);
-  if (variant === 'armor') {
-    sphere(head, 0.16, M.boss, 0, 0.1, 0.02, 1, 0.72, 1.05);
-    for (const s of [-1, 1]) tube(head, [[s * 0.1, 0.16, 0], [s * 0.2, 0.26, 0.02], [s * 0.22, 0.38, 0.06]], 0.016, M.gold, 8, 5);
-    box(spine, 0.56, 0.52, 0.38, M.boss, 0, 0.3, 0);
-    for (let i = 0; i < 5; i++) box(spine, 0.6, 0.05, 0.42, M.bronzeDark, 0, 0.08 + i * 0.1, 0);
-    for (const s of [-1, 1]) sphere(spine, 0.14, M.boss, s * 0.3, 0.56, 0, 1.2, 0.7, 1.1);
-  }
-  const arms = [], legs = [];
-  for (const s of [-1, 1]) {
-    const shoulder = limb(spine, 0.28, 0.05, 0.045, skin, s * 0.24, 0.55, 0);
-    add(shoulder, new T.CylinderGeometry(0.08, 0.14, 0.34, 10, 1, true).translate(0, -0.14, 0), robeMat);
-    torus(shoulder, 0.135, 0.01, M.bronzeDark, 0, -0.3, 0).rotation.x = Math.PI / 2;
-    const elbow = limb(shoulder, 0.26, 0.04, 0.035, skin, 0, -0.34, 0);
-    const hand = new T.Group(); hand.position.y = -0.3; elbow.add(hand);
-    sphere(hand, 0.045, skin, 0, -0.02, 0, 0.8, 1, 0.45, 8);
-    for (let f = 0; f < 4; f++) {
-      const fg = new T.Group(); fg.position.set(-0.03 + f * 0.02, -0.05, 0); fg.rotation.x = 0.25 + f * 0.05; hand.add(fg);
-      add(fg, new T.CapsuleGeometry(0.007, 0.07, 2, 5).translate(0, -0.035, 0), skin);
-      const claw = add(fg, new T.ConeGeometry(0.006, 0.09, 4).translate(0, -0.045, 0), M.nail, 0, -0.07, 0);
-      claw.rotation.x = 0.35;
-    }
-    arms.push({ shoulder, elbow });
-    const hip = limb(hips, 0.4, 0.065, 0.055, skin, s * 0.12, 0, 0);
-    const knee = limb(hip, 0.4, 0.05, 0.04, skin, 0, -0.46, 0);
-    box(knee, 0.1, 0.06, 0.2, M.leather, 0, -0.46, -0.05);
-    legs.push({ hip, knee });
-  }
+  const L = LOOK[variant], root = new T.Group(), body = new T.Group(); root.add(body);
+  const B = sculptSkinned(L.body, L.mat), H = sculptSkinned(L.head, L.headMat), b = B.bones;
+  body.add(B.mesh); b.head.add(H.mesh);
+  if (!hairGeo.has(variant)) hairGeo.set(variant, hairCards(L.hair[0], L.hair[1], variant.length * 7, L.style));
+  const hair = new T.Mesh(hairGeo.get(variant), hairMat(L.hair[2])); hair.castShadow = true; hair.receiveShadow = true; hair.frustumCulled = false; H.bones.head.add(hair);
   root.scale.setScalar(scale);
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-  return { root, body, hips, spine, neck, head, jaw, arms, legs };
+  const side = (s) => ({ shoulder: b['shoulder' + s], elbow: b['elbow' + s], hand: b['hand' + s], fingers: b['fingers' + s] }), leg = (s) => ({ hip: b['hip' + s], knee: b['knee' + s], foot: b['foot' + s] });
+  root.traverse((o) => { if (o.isMesh) o.userData.dynamic = true; });
+  return { root, body, hips: b.hips, spine: b.spine, chest: b.chest, neck: b.neck, head: b.head, jaw: H.bones.jaw, arms: [side('R'), side('L')], legs: [leg('R'), leg('L')], style: L.style, ph: Math.random() * 6, last: 0, meshes: [B.mesh, H.mesh], seed: Math.random() * 100 };
 }
 
-// Procedural gait/pose driver shared by zombies and the boss.
-export function poseZombie(z, t, { walk = 0, speed = 1, reach = 1, rise = 1, lunge = 0, stagger = 0, dead = 0 } = {}) {
-  const ph = t * 5.5 * speed;
-  const sw = Math.sin(ph) * 0.55 * walk;
-  z.legs[0].hip.rotation.x = sw; z.legs[1].hip.rotation.x = -sw;
-  z.legs[0].knee.rotation.x = Math.max(0, -Math.sin(ph)) * 0.8 * walk;
-  z.legs[1].knee.rotation.x = Math.max(0, Math.sin(ph)) * 0.8 * walk;
-  z.hips.position.y = 0.95 + Math.abs(Math.cos(ph)) * 0.04 * walk;
-  const armUp = -1.35 * reach - lunge * 0.4;
-  z.arms.forEach((a, i) => {
-    const s = i ? 1 : -1;
-    a.shoulder.rotation.x = armUp + Math.sin(ph + i * 2) * 0.12 * walk + Math.sin(t * 7 + i) * 0.04;
-    a.shoulder.rotation.z = s * (0.12 + lunge * 0.2);
-    a.elbow.rotation.x = -0.25 - Math.sin(t * 3 + i) * 0.1 - lunge * 0.3;
+const n1 = (x) => { const i = Math.floor(x), f = x - i, h = (k) => { const v = Math.sin(k * 127.1) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; }, u = f * f * (3 - 2 * f); return h(i) + (h(i + 1) - h(i)) * u; };
+// Procedural animation. Positive shoulder/hip x swings a limb forward (-z), negative spine/neck x leans forward.
+export function poseZombie(z, t, { walk = 0, speed = 1, reach = 1, rise = 1, lunge = 0, stagger = 0, dead = 0, kneel = 0, alert = 0 } = {}) {
+  const dt = Math.min(0.05, Math.max(0, t - z.last)); z.last = t; const st = z.style, blood = st === 'blood', king = st === 'king', sd = z.seed;
+  // Accumulated gait phase: robed corpses take a step, then pause (一步一顿); flayed ones scramble.
+  const limp = blood ? 1 : king ? 1 : 0.35 + 1.3 * Math.pow(Math.abs(Math.sin(z.ph)), 1.5); z.ph += dt * (blood ? 6.8 : king ? 3.9 : 4.6) * speed * limp * (walk > 0.02 ? 1 : 0);
+  const ph = z.ph, w = Math.min(1.2, walk), crouch = (blood ? 0.42 : 0.14) * (0.4 + 0.6 * alert) + kneel * 0;
+  const twitch = (k, r) => { const v = n1(t * r + sd + k * 17); return v * v * v; };
+  z.legs.forEach((l, i) => {
+    const p = ph + (i ? Math.PI : 0), sw = Math.sin(p), lift = Math.max(0, Math.cos(p)), hurt = i && !king ? 0.75 : 1;
+    l.hip.rotation.x = crouch * 1.0 + sw * (blood ? 0.62 : 0.42) * w * hurt + kneel * (i ? 1.35 : 0.1); l.knee.rotation.x = -(crouch * 1.75 + lift * (blood ? 1.05 : 0.6) * w * hurt + 0.05) - kneel * (i ? 1.5 : 1.75);
+    l.foot.rotation.x = crouch * 0.75 - sw * 0.2 * w; l.hip.rotation.z = (i ? 1 : -1) * (blood ? 0.12 : 0.03); l.hip.rotation.y = (i ? 1 : -1) * -0.12;
   });
-  z.spine.rotation.x = 0.18 * walk + lunge * 0.35 - stagger * 0.5;
-  z.spine.rotation.z = Math.sin(ph * 0.5) * 0.05 * walk + Math.sin(t * 13) * 0.08 * stagger;
-  z.head.rotation.z = Math.sin(t * 1.7) * 0.15 + Math.sin(t * 17) * 0.05 * walk;
-  z.head.rotation.x = -0.2 + lunge * 0.2;
-  z.jaw.rotation.x = 0.15 + Math.max(0, Math.sin(t * 9)) * 0.25 * (lunge + 0.3);
-  // Rising from a coffin: lying flat (rise 0) to upright (rise 1).
-  const flat = Math.min(1, 1 - rise + dead);
-  z.body.rotation.x = flat * Math.PI / 2;
-  z.body.position.z = -flat * 0.9;
+  const drop = 0.425 * (1 - Math.cos(crouch)) + 0.42 * (1 - Math.cos(crouch * 0.75)); z.hips.position.y = 0.95 - drop + Math.abs(Math.cos(ph)) * 0.03 * w - kneel * 0.44; z.hips.position.x = Math.sin(ph) * 0.025 * w;
+  z.hips.rotation.z = Math.sin(ph) * 0.07 * w; z.hips.rotation.y = -Math.sin(ph) * 0.16 * w;
+  z.arms.forEach((a, i) => {
+    const s = i ? 1 : -1, up = (1.32 + twitch(i, 0.9) * 0.25) * reach + lunge * 0.35, swing = Math.sin(ph + (i ? 0 : Math.PI)) * 0.3 * w * (1 - reach * 0.8);
+    a.shoulder.rotation.x = up + swing + n1(t * 1.7 + i * 9 + sd) * 0.07 + stagger * -0.8; a.shoulder.rotation.z = s * (-0.2 + 0.12 * reach + (blood ? 0.16 : 0) + stagger * 0.7 - lunge * 0.12); a.shoulder.rotation.y = s * (blood ? 0.25 : 0.05) * reach;
+    a.elbow.rotation.x = 0.18 + (blood ? 0.5 : 0.12) * reach + n1(t * 2.3 + i * 5 + sd) * 0.1 - lunge * 0.35; a.hand.rotation.x = -0.25 * reach + twitch(i + 3, 2.2) * 0.4 + (blood ? -0.35 : -0.1); a.fingers.rotation.x = 0.35 + n1(t * 3.1 + i * 3) * 0.3 - lunge * 0.5 + twitch(i + 6, 4) * 0.5; a.fingers.rotation.z = s * -0.05;
+  });
+  z.spine.rotation.x = -(blood ? 0.36 : king ? 0.06 : 0.1) * (0.5 + 0.5 * alert) - 0.1 * w - lunge * 0.32 + stagger * 0.5 - kneel * 0.55; z.chest.rotation.x = -(blood ? 0.25 : 0.12) - lunge * 0.2 - kneel * 0.3 + Math.sin(t * 1.9 + sd) * 0.02;
+  z.spine.rotation.z = Math.sin(ph) * -0.06 * w + Math.sin(t * 13) * 0.06 * stagger + (king ? 0 : 0.05); z.chest.rotation.y = Math.sin(ph) * 0.18 * w;
+  const lean = -(z.spine.rotation.x + z.chest.rotation.x); z.neck.rotation.x = lean * 0.45 - kneel * 0.3; z.head.rotation.x = lean * 0.4 - (blood ? 0.05 : 0.12) * (1 - alert) + lunge * 0.12 - kneel * 0.5;
+  // Heads loll, then snap: the uncanny part.
+  z.head.rotation.z = (king ? 0.05 : 0.24) * n1(t * 0.45 + sd) + twitch(1, 3.4) * (blood ? 0.9 : king ? 0.15 : 0.5) * (1 - 0.4 * alert); z.head.rotation.y = n1(t * 0.6 + sd + 40) * 0.35 * (1 - alert) + twitch(2, 2.6) * 0.35;
+  z.jaw.rotation.x = -(0.05 + lunge * 0.42 + alert * 0.1 + Math.max(0, n1(t * 2.2 + sd)) * (blood ? 0.28 : 0.12));
+  const flat = Math.min(1, 1 - rise + dead), e = flat * flat * (3 - 2 * flat); z.body.rotation.x = e * Math.PI / 2; z.body.position.z = -e * 0.9; z.body.position.y = e * (rise < 1 ? 0.13 : 0.11);
+  if (dead) z.arms.forEach((a, i) => { a.shoulder.rotation.x *= 1 - dead * 0.8; a.shoulder.rotation.z += (i ? 1 : -1) * 0.7 * dead; });
 }
 
-// Instanced corpse beetle geometry (尸蟞): glossy carapace, pincers and legs.
-export function beetleGeometry() {
-  const parts = [];
-  const shell = new T.SphereGeometry(0.1, 10, 8); shell.scale(0.8, 0.4, 1.15); shell.translate(0, 0.04, 0.02); parts.push(shell);
-  const head = new T.SphereGeometry(0.045, 8, 6); head.translate(0, 0.035, -0.12); parts.push(head);
-  for (const s of [-1, 1]) {
-    const p = new T.ConeGeometry(0.012, 0.08, 4); p.rotateX(-Math.PI / 2); p.rotateY(s * 0.4); p.translate(s * 0.03, 0.03, -0.18); parts.push(p);
-    for (let i = 0; i < 3; i++) {
-      const leg = new T.BoxGeometry(0.12, 0.012, 0.012); leg.rotateZ(s * 0.5); leg.rotateY((i - 1) * 0.5 * s); leg.translate(s * 0.1, 0.02, -0.05 + i * 0.06); parts.push(leg);
-    }
-  }
-  const merged = mergeGeometries(parts.map((g) => g.toNonIndexed()));
-  merged.computeVertexNormals();
-  return merged;
+// Instanced corpse beetles (尸蟞) with legs scuttling in the vertex shader.
+export function beetleMesh(max) {
+  const d = sculptData('shibie'), m = new T.InstancedMesh(d.geometry, sculptMaterial({ key: 'beetle', detailScale: 14, detail: 0.5, wet: 0.35, legs: fxTime, glow: 0xff3010 }), max); m.receiveShadow = true; return m;
 }
 
 // ---------------------------------------------------------------- first-person hand items
 export function viewItem(kind) {
-  const M = materials(), g = new T.Group();
-  // Gloved forearm and hand shared by all items.
-  const arm = new T.Group(); g.add(arm);
-  const sleeve = cyl(arm, 0.05, 0.06, 0.4, M.jacket, 0, -0.05, 0.25, 10); sleeve.rotation.x = Math.PI / 2 - 0.2;
-  sphere(arm, 0.055, M.leather, 0, 0, 0.02, 1, 0.8, 1.2, 10);
-  for (let i = 0; i < 4; i++) cyl(arm, 0.013, 0.013, 0.07, M.leather, -0.03 + i * 0.02, 0.03, -0.03, 6).rotation.x = 1.2;
-  const item = new T.Group(); g.add(item);
-  switch (kind) {
-    case 'shovel': {
-      const steel = new T.MeshStandardMaterial({ color: 0x55584f, metalness: 0.55, roughness: 0.5, map: M.stone.map });
-      const paint = new T.MeshStandardMaterial({ color: 0x3d4a33, roughness: 0.75 });
-      const h = cyl(item, 0.016, 0.018, 0.55, M.woodDark, 0, 0.18, -0.02, 8); h.rotation.x = 0.15;
-      cyl(item, 0.022, 0.022, 0.12, paint, 0, -0.06, 0.02, 8).rotation.x = 0.15;
-      const blade = new T.Group(); blade.position.set(0, 0.47, -0.07); item.add(blade);
-      const shape = new T.Shape();
-      shape.moveTo(-0.08, 0); shape.lineTo(0.08, 0); shape.lineTo(0.085, 0.16); shape.quadraticCurveTo(0.06, 0.24, 0, 0.27); shape.quadraticCurveTo(-0.06, 0.24, -0.085, 0.16); shape.closePath();
-      const bladeGeo = new T.ExtrudeGeometry(shape, { depth: 0.008, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.004, bevelSegments: 1 }).translate(0, 0, -0.004);
-      add(blade, bladeGeo, steel, 0, 0, 0);
-      box(blade, 0.012, 0.18, 0.02, steel, 0, 0.09, 0.008);
-      cyl(blade, 0.028, 0.03, 0.06, paint, 0, -0.02, 0, 8);
-      break;
-    }
-    case 'hoof': sphere(item, 0.06, M.nail, 0, 0.05, -0.04, 1, 1.4, 1.1); cyl(item, 0.05, 0.06, 0.05, M.leather, 0, -0.03, -0.04, 10); break;
-    case 'flare': { cyl(item, 0.022, 0.022, 0.28, M.clothRed, 0, 0.1, -0.03, 8); cyl(item, 0.024, 0.024, 0.04, M.iron, 0, 0.25, -0.03, 8); break; }
-    case 'rice': sphere(item, 0.08, M.cloth, 0, 0.04, -0.04, 1, 0.8, 1); break;
-    case 'bandage': { const b = cyl(item, 0.045, 0.045, 0.07, M.cloth, 0, 0.04, -0.04, 12); b.rotation.z = Math.PI / 2; box(item, 0.08, 0.03, 0.06, M.clothRed, 0.02, -0.01, -0.06); break; }
-    default: break;
-  }
+  const g = new T.Group(), arm = new T.Group(), item = new T.Group(); g.add(arm, item);
+  const std = { detailScale: 14, detail: 0.9 };
+  arm.add(sculptMesh('fp-fist', { ...std, detail: 1.5, tint: 0x7d776c }));
+  if (kind === 'shovel') item.add(sculptMesh('fp-shovel', { ...std, detail: 0.7 }));
+  else if (kind === 'flare') item.add(sculptMesh('fp-flare', std));
+  else { const m = itemModel(kind); m.scale.setScalar(kind === 'rice' ? 0.62 : kind === 'hoof' ? 0.9 : 0.8); m.position.set(-0.004, kind === 'hoof' ? 0.02 : 0.034, -0.022); m.rotation.set(0.2, 0.5, 0); item.add(m); }
   g.userData.item = item;
   // Resting pose in view space (x right, y up, z toward camera).
-  g.userData.pose = kind === 'shovel' ? { x: 0.3, y: -0.36, z: -0.52, rx: -0.75, ry: -0.2, rz: 0.25 }
-    : { x: 0.28, y: -0.3, z: -0.48, rx: 0.15, ry: -0.3, rz: 0.1 };
+  g.userData.pose = kind === 'shovel' ? { x: 0.34, y: -0.37, z: -0.56, rx: -0.5, ry: 0.3, rz: 0.2 } : { x: 0.27, y: -0.27, z: -0.5, rx: -0.12, ry: 0.18, rz: 0.16 };
   g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
   return g;
 }

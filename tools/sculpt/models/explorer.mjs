@@ -1,0 +1,109 @@
+// 1958: one of the earlier party, dead against the wall (wall plane z=0.35), legs towards -z, satchel at (0.45,0,0.1), helmet at (-0.42,0,-0.3).
+import { Sculpt, mat, mixMat, fbm, noise, ridged, clamp, step, mix, abs, min, max, sin, cos, sqrt, atan2, floor, PI, TAU, smin, smax, hypot, polygon } from '../sdf.mjs';
+import { Fast, Placed, E, Bx, T, shaft, plate, M, ap, mul, mulR, rot, rv, aim, add, vsub, nrm, cross, dot, len, lerp3 } from './_rem_lib.mjs';
+import { pose, tibia, patella, femur } from './_rem_bones.mjs';
+import { mummyHand, mummyArm, mummyHead, skinPaint, SKIN } from './_rem_flesh.mjs';
+import { hull } from './_rem_cloth.mjs';
+const JAC = mat(0x616049, 0.94, 0, 1), TRO = mat(0x474c50, 0.95, 0, 1), PUT = mat(0x6b6348, 0.96, 0, 1), LEA = mat(0x4a2e17, 0.55, 0, 0), RUB = mat(0x16171a, 0.7, 0, 0), CAN = mat(0x5a5b40, 0.95, 0, 1), BRA = mat(0x6b5a35, 0.42, 0.7, 3), HEL = mat(0x5b4a26, 0.6, 0.1, 3), GLA = mat(0x2a3030, 0.12, 0.2, 3), WHITE = mat(0x6f6a58, 0.95, 0, 1), BUT = mat(0x1c1610, 0.5, 0, 3), CARD = mat(0x7a6f58, 0.97, 0, 1);
+const BLOOD = [0.165, 0.03, 0.02];
+
+function boot() { // canvas "liberation" shoe in ankle frame: toes -z, sole down
+  const S = new Fast(0.04, 0.13), o = { mat: CAN }, k = (v) => ({ ...o, k: v });
+  S.add(E(0.003, -0.03, 0.022, 0.038, 0.045, 0.05), o).add(E(0, -0.036, -0.05, 0.043, 0.034, 0.075), k(0.04)).add(E(-0.003, -0.046, -0.125, 0.045, 0.026, 0.062), k(0.03)).add(T([[0, 0.05, 0.004], [0, -0.01, 0.006]], [0.047, 0.045]), k(0.02));
+  const sole = (x, y, z) => { const t = clamp((z + 0.185) / 0.26), w = 0.03 + 0.021 * sin(PI * clamp(t * 0.95 + 0.12)) + 0.01 * step(0.6, 0.15, t), a = max(abs(x + 0.004 * sin(t * 5)) - w, abs(z + 0.055) - 0.128 + 0.02 * (x / 0.05) ** 2), tread = 0.004 * step(0.4, 0.6, abs((((z / 0.016) % 1) + 1) % 1 - 0.5) * 2) * step(-0.066, -0.0705, y); return smax(a, abs(y + 0.062) - 0.0105 + tread, 0.006); }; sole.bound = [0, -0.06, -0.055, 0.15]; S.add(sole, { mat: RUB, k: 0.002 });
+  const cap = (x, y, z) => { const d = min(E(-0.003, -0.046, -0.125, 0.0475, 0.0285, 0.0645)(x, y, z), 1); return smax(d, z + 0.125 - 0.3 * abs(x), 0.004); }; cap.bound = [-0.003, -0.046, -0.13, 0.07]; S.add(cap, { mat: RUB, k: 0.002 });
+  S.add(plate([[-0.012, 0.03, -0.05], [0.012, 0.03, -0.05], [0.014, -0.012, -0.095], [-0.014, -0.012, -0.095]], [[0, 1, 2], [0, 2, 3]], 0.004), k(0.006)); for (let i = 0; i < 5; i++) { const t = i / 4, y = 0.026 - 0.04 * t, z = -0.049 - 0.044 * t; S.add(T([[-0.021, y - 0.004, z + 0.006], [0, y + 0.004, z - 0.006], [0.021, y - 0.004, z - 0.006]], 0.0026), { mat: WHITE, k: 0.001 }); }
+  return S;
+}
+function satchel() { // slumped rucksack, about 0.36 x 0.42 x 0.2
+  const S = new Fast(0.05, 0.13), b = Bx(0, 0.175, 0, 0.165, 0.175, 0.09, 0.055), f = (x, y, z) => { const t = clamp(y / 0.36), sg = 0.03 * step(0.5, 0, t); let d = b(x + 0.03 * t * t, y + 0.02 * sin(x * 9), z - 0.035 * t * t) - sg; if (abs(d) > 0.05) return d - 0.02; return (d - 0.011 * (ridged(x * 9 + noise(x * 6, y * 6, z * 6), y * 7, z * 9, 2) - 0.72) * 2.2 - 0.006 * sin(y * 60 + noise(x * 9, y * 9, z * 9) * 4) * step(0.12, 0.02, y)) * 0.85; }; f.bound = [0, 0.18, 0, 0.29]; S.add(f, { mat: CAN });
+  const flap = (x, y, z) => { const d = f(x, y, z); if (abs(d) > 0.04) return max(d - 0.012, 0.012); const e = smax(-(y - (z < 0.03 ? 0.15 + 0.02 * cos(x * 14) + 0.012 * noise(x * 20, 1, 1) : 0.31)), abs(x + 0.03) - 0.155, 0.01); return smax(abs(d - 0.0065) - 0.0035, e, 0.003) * 0.85; }; flap.bound = [0, 0.26, 0, 0.27]; S.add(flap, { mat: CAN, k: 0.001 });
+  const ribbon = (px, y0, y1, w) => { const g = (x, y, z) => { const d = f(x, y, z); if (abs(d) > 0.045) return max(d - 0.02, 0.012); return smax(abs(d - 0.0125) - 0.003, max(abs(x - px + 0.02 * y) - w, -(y - y0), y - y1, z - 0.0), 0.002) * 0.85; }; g.bound = [px, (y0 + y1) / 2, -0.07, 0.17]; return g; }; for (const px of [-0.09, 0.065]) { S.add(ribbon(px, 0.05, 0.3, 0.0115), { mat: LEA, k: 0.001 }); const q = (x, y, z) => { const a = abs(x - px + 0.002) - 0.016, b2 = abs(y - 0.125) - 0.013, e = max(a, b2), i = max(abs(x - px + 0.002) - 0.011, abs(y - 0.125) - 0.008); return max(e, -i, abs(f(x, y, z) - 0.017) - 0.003) * 0.85; }; q.bound = [px, 0.125, -0.1, 0.05]; S.add(q, { mat: BRA, k: 0.001 }); }
+  for (const s of [-1, 1]) { const p = Bx(s * 0.175, 0.105, -0.005, 0.034, 0.075, 0.062, 0.025); S.add(p, { mat: CAN, k: 0.012 }).add(Bx(s * 0.18, 0.165, -0.005, 0.036, 0.017, 0.066, 0.012), { mat: CAN, k: 0.002 }); }
+  const st = polygon([...Array(10)].map((_, i) => { const a = -PI / 2 + i * PI / 5 + PI, r = i % 2 ? 0.0105 : 0.027; return [cos(a) * r, -sin(a) * r]; })), star = (x, y, z) => max(st(x + 0.012, y - 0.225), abs(f(x, y, z) - 0.0105) - 0.0022, z) * 0.85; star.bound = [-0.012, 0.225, -0.08, 0.06]; S.add(star, { mat: mat(0x5a1510, 0.9, 0, 1) });
+  // Coil of hemp rope and a rolled map on top, strap trailing on the floor.
+  for (let i = 0; i < 4; i++) { const cx = -0.03, cy = 0.372 + i * 0.013, R = 0.085 - i * 0.004 + (i % 2) * 0.005, ph = i * 1.3; const t = (x, y, z) => { const a = atan2(z - 0.035, x - cx), q = hypot(x - cx, z - 0.035) - R - 0.006 * sin(a * 3 + ph), w = y - cy - 0.006 * sin(a * 2 + ph) + 0.12 * (z - 0.035); return (hypot(q, w) - 0.0085 - 0.0018 * sin(a * 48 + atan2(w, q) * 2)) * 0.8; }; t.bound = [cx, cy, 0.035, R + 0.03]; S.add(t, { mat: PUT, k: 0.002 }); }
+  S.add(T([[-0.16, 0.3, 0.05], [-0.23, 0.16, 0.02], [-0.25, 0.02, -0.06], [-0.17, 0.007, -0.17], [-0.05, 0.007, -0.16]], 0.0135, { m: [1, 1, 1] }), { mat: LEA, k: 0.002 });
+  return S;
+}
+function helmet() { // miner's helmet with carbide-style lamp, opening down -y, front -z
+  const S = new Fast(0.04, 0.13), dm = (x, y, z) => { const a = hypot(x / 0.108, max(y, -0.02) / 0.1, z / 0.128), d = (a - 1) * 0.1, k = abs(((x / 0.03) % 1 + 1) % 1 - 0.5); return max(abs(d) - 0.0035 - 0.0025 * step(0.42, 0.5, k) * step(0.02, 0.05, y), -(y + 0.012)) * 0.9; }; dm.bound = [0, 0.03, 0, 0.15]; S.add(dm, { mat: HEL });
+  const brim = (x, y, z) => { const a = atan2(x, -z), r = hypot(x / 0.108, z / 0.128), w = 1.17 + 0.16 * max(0, cos(a)) ** 3; return (smax(abs(y + 0.008 + 0.012 * (r - 1) * 4) - 0.003, max((r - w) * 0.11, -(r - 0.98) * 0.11), 0.002)); }; brim.bound = [0, 0, -0.01, 0.18]; S.add(brim, { mat: HEL, k: 0.004 }).add(T([[0, 0.02, -0.129], [0, 0.085, -0.082], [0, 0.104, 0], [0, 0.085, 0.082], [0, 0.02, 0.129]], 0.0075), { mat: HEL, k: 0.006 });
+  const cyl = (z0, z1, r0, r1, cy) => { const f = (x, y, z) => { const t = clamp((z - z0) / (z1 - z0)); return smax(hypot(x, y - cy) - mix(r0, r1, t), max(z0 - z, z - z1), 0.003); }; f.bound = [0, cy, (z0 + z1) / 2, 0.06]; return f; };
+  S.add(cyl(-0.175, -0.118, 0.034, 0.024, 0.045), { mat: BRA, k: 0.002 }).sub(cyl(-0.19, -0.162, 0.0295, 0.027, 0.045), { k: 0.001 }).add(E(0, 0.045, -0.163, 0.0275, 0.0275, 0.006), { mat: GLA }).add(cyl(-0.181, -0.174, 0.037, 0.037, 0.045), { mat: BRA, k: 0.001 }).sub(cyl(-0.19, -0.164, 0.029, 0.027, 0.045), { k: 0.001 }).add(Bx(0, 0.045, -0.12, 0.018, 0.03, 0.006, 0.003), { mat: BRA, k: 0.002 });
+  S.add(T([[0.012, 0.03, -0.122], [0.06, 0.03, -0.12], [0.112, 0.02, -0.05], [0.12, -0.005, 0.05], [0.16, -0.05, 0.14], [0.09, -0.07, 0.22]], 0.0045), { mat: RUB, k: 0.001 }).add(T([[-0.1, -0.005, 0.0], [-0.13, -0.05, -0.05], [-0.06, -0.085, -0.09], [0.04, -0.07, -0.04], [0.1, -0.005, 0.01]], 0.0055, { m: [1, 1, 1] }), { mat: LEA, k: 0.001 });
+  return S;
+}
+
+export default () => {
+  const S = new Fast(0.06, 0.13), P = { pelvis: M([0.0, 0.122, 0.13], rot(0.42, -0.04, 0.03)) };
+  P.tilt = -0.1; P.bend = (t, i) => i < 5 ? [-0.03, 0, -0.012] : i < 17 ? [-0.034, 0.004, -0.018] : [-0.03, -0.02, -0.055]; P.head = [0.62, -0.3, -0.12];
+  P.armR = { hand: [0.33, 0.062, -0.3], pole: [0.75, 0.2, 0.6], off: [-0.006, -0.03, -0.015] }; P.armL = { hand: [-0.035, 0.27, -0.125], pole: [-0.95, -0.25, 0.25], off: [0.006, -0.035, -0.015] };
+  P.legR = { foot: [0.2, 0.085, -0.73], pole: [0.35, 1, 0], up: [0.05, 0.3, 1], toe: [0.42, 0.9, -0.25] }; P.legL = { foot: [-0.19, 0.078, -0.56], pole: [-0.5, 1, 0], up: [0.1, 0.95, 0.3], toe: [-0.36, 0.12, -1] };
+  const J = pose(new Fast(0.2), P), fr = (i, q) => ap(J.V[i], q), Lg = [J.legR, J.legL], Ar = [J.armR, J.armL];
+  // ---- trousers, puttees, boots
+  const cap = (a, b, ra, rb) => [a, b, ra, rb], fold = (x, y, z, s) => { const w = noise(x * 5, y * 5, z * 5 + s), a = 1 - abs(noise(x * 8 + w * 1.1, y * 9 + w, z * 8)), b = 1 - abs(noise(x * 19 + w * 2 + 7, y * 15 - w * 2, z * 19)); return a * a * a * 0.62 + b * b * b * 0.16 - 0.45; };
+  // Bunched creases radiating around a joint.
+  const crease = (c, ax, f, amp, sg) => { const a = nrm(ax); return (x, y, z) => { const px = x - c[0], py = y - c[1], pz = z - c[2], d2 = px * px + py * py + pz * pz; if (d2 > sg * sg * 9) return 0; const s = px * a[0] + py * a[1] + pz * a[2]; return amp * Math.exp(-d2 / (2 * sg * sg)) * sin(s * f + 2.6 * noise(x * 11, y * 11, z * 11)); }; };
+  const knC = Lg.map((l) => crease(l.kn, vsub(l.an, l.hip), 95, 0.0075, 0.075)), grC = Lg.map((l) => crease(lerp3(l.hip, l.kn, 0.2), vsub(l.kn, l.hip), 80, 0.007, 0.08));
+  const trH = hull([[ap(P.pelvis, [-0.07, 0.03, 0.0]), ap(P.pelvis, [0.07, 0.03, 0.0]), 0.115], ...Lg.map((l) => cap(l.hip, l.kn, 0.092, 0.07)), ...Lg.map((l) => cap(l.kn, lerp3(l.kn, l.an, 0.42), 0.07, 0.062))], { k: 0.04 });
+  const tear = E(Lg[0].kn[0] - 0.01, Lg[0].kn[1] + 0.065, Lg[0].kn[2] - 0.01, 0.055, 0.045, 0.07);
+  const tro = (x, y, z) => { let d = trH(x, y, z); if (d > 0.06) return d - 0.03; if (d > -0.05) d -= 0.011 * fold(x, y, z, 1) * 2.1 + knC[0](x, y, z) + knC[1](x, y, z) + grC[0](x, y, z) + grC[1](x, y, z); return smax(d, -(tear(x, y, z) + 0.014 * noise(x * 45, y * 45, z * 45)), 0.004) * 0.85; }; S.add(tro, { mat: TRO });
+  { const l = Lg[0], q = aim(l.hip, vsub(l.kn, l.hip), [0, 1, -0.2], [0.024, -0.43, 0]); for (const [b, m] of [[femur(), q], [tibia(), aim(l.kn, vsub(l.an, l.kn), [0.2, 1, 0])], [patella(), aim(add(l.kn, [0.0, 0.032, -0.012]), vsub(l.an, l.hip), [0, 1, 0])]]) { const p = new Placed(b, m); S.add(p, { b: p.bound, k: 0.002 }); } }
+  Lg.forEach((l, i) => {
+    const a = lerp3(l.kn, l.an, 0.3), b = lerp3(l.kn, l.an, 0.94), ax = vsub(b, a), L = len(ax), u = nrm(ax), e1 = nrm(cross(u, [0, 0.3, 1])), e2 = cross(u, e1);
+    const f = (x, y, z) => { const p = [x - a[0], y - a[1], z - a[2]], s = dot(p, u), h = clamp(s / L), q = add(p, u, -s), r = len(q); let d = hypot(max(r - (0.063 - 0.021 * h + 0.008 * sin(h * 3.1)), -9), max(0, s - L, -s) * 0.0) * sign0(r - (0.063 - 0.021 * h + 0.008 * sin(h * 3.1))); d = max(d, s - L, -s); if (abs(d) > 0.05) return d - 0.01; const v = s / 0.036 + atan2(dot(q, e1), dot(q, e2)) / TAU * (i ? -1 : 1) + 0.12 * noise(x * 14, y * 14, z * 14), w = v - floor(v); return (d - 0.0058 * (1 - w) * step(0, 0.1, w) - 0.0018 * noise(x * 30, y * 30, z * 30)) * 0.85; }; f.bound = [...lerp3(a, b, 0.5), L / 2 + 0.075]; S.add(f, { mat: PUT, k: 0.004 });
+    const bt = new Placed(boot(), l.foot, { mirror: i === 1, scale: 1.05 }); S.add(bt, { b: bt.bound, k: 0.004 });
+  });
+  // ---- jacket
+  const elC = Ar.map((a) => crease(a.el, vsub(a.wr, a.sh), 105, 0.0085, 0.06)), shC = Ar.map((a, i) => crease(lerp3(a.sh, fr(12, [0, 0, -0.1]), 0.3), [i ? -0.5 : 0.5, 1, 0], 70, 0.008, 0.07)), waist = fr(4, [0, 0, -0.1]), up = nrm(vsub(fr(12, [0, 0, 0]), fr(2, [0, 0, 0]))), wC = crease(waist, up, 75, 0.012, 0.12);
+  const jh = hull([...[1, -1].map((s) => cap(fr(14, [0.075 * s, -0.01, -0.045]), fr(8, [0.07 * s, 0, -0.045]), 0.098, 0.102)), ...[1, -1].map((s) => cap(fr(8, [0.065 * s, 0, -0.04]), fr(1, [0.06 * s, 0, -0.035]), 0.1, 0.105)), cap(ap(P.pelvis, [-0.075, 0.04, -0.01]), ap(P.pelvis, [0.075, 0.04, -0.01]), 0.125), ...Lg.map((l) => cap(l.hip, lerp3(l.hip, l.kn, 0.3), 0.112, 0.105)), ...Ar.map((a) => cap(a.sh, a.el, 0.068, 0.055)), ...Ar.map((a) => cap(a.el, lerp3(a.el, a.wr, 0.86), 0.054, 0.046)), cap(fr(16, [0, 0, 0]), fr(18, [0, 0, -0.005]), 0.07, 0.062)], { k: 0.035 });
+  const hem = Lg.map((l) => ({ c: lerp3(l.hip, l.kn, 0.36), n: nrm(vsub(l.kn, l.hip)) })), cuffs = Ar.map((a) => ({ c: lerp3(a.el, a.wr, 0.88), n: nrm(vsub(a.wr, a.el)) }));
+  const fF = (i, x, y, z) => { const m = J.V[i], p = [x - m.p[0], y - m.p[1], z - m.p[2]], r = m.r; return [r[0] * p[0] + r[3] * p[1] + r[6] * p[2], r[1] * p[0] + r[4] * p[1] + r[7] * p[2], r[2] * p[0] + r[5] * p[1] + r[8] * p[2]]; };
+  const jb = (x, y, z) => { let d = jh(x, y, z); if (d > 0.06 || d < -0.06) return d; return d - 0.01 * fold(x, y, z, 7) * 2.1 - elC[0](x, y, z) - elC[1](x, y, z) - shC[0](x, y, z) - shC[1](x, y, z) - wC(x, y, z) - 0.0012 * noise(x * 60, y * 60, z * 60); };
+  const [wx, wy, wz] = [-0.02, 0.3, -0.14]; // wound under the hand
+  const segD = (x, y, z) => { let m = 9; for (const a of Ar) { const u = vsub(a.wr, a.el), h = clamp(((x - a.el[0]) * u[0] + (y - a.el[1]) * u[1] + (z - a.el[2]) * u[2]) / dot(u, u)); m = min(m, hypot(x - a.el[0] - u[0] * h, y - a.el[1] - u[1] * h, z - a.el[2] - u[2] * h)); } return m; };
+  const jac = (x, y, z) => {
+    const d0 = jb(x, y, z); if (d0 > 0.06) return d0 - 0.01; let d = d0; const rag = 0.007 * noise(x * 50, y * 50, z * 50) + 0.02 * noise(x * 10, y * 10, z * 10);
+    for (const h of hem) if (abs(x - h.c[0]) < 0.15 && z < 0.0) d = smax(d, min(((x - h.c[0]) * h.n[0] + (y - h.c[1]) * h.n[1] + (z - h.c[2]) * h.n[2]) + rag, segD(x, y, z) - 0.072), 0.004);
+    for (const h of cuffs) { const s = (x - h.c[0]) * h.n[0] + (y - h.c[1]) * h.n[1] + (z - h.c[2]) * h.n[2], q = hypot(x - h.c[0], y - h.c[1], z - h.c[2]); if (q < 0.13) { d = smax(d, s + rag * 0.6, 0.004); d = smax(d, -max(d0 + 0.006, -(s + 0.05)), 0.003); } } // hollow cuffs
+    if (abs(d0) < 0.03) {
+      const [a, b, c] = fF(9, x, y, z); if (c < -0.02) { d -= 0.0042 * step(0.0, 0.003, 0.0 + a + 0.018) * step(0.021, 0.018, a) * step(0.2, 0.18, b); d += 0.004 * step(0.0035, 0.001, abs(a - 0.021)); } // placket
+      for (const s of [1, -1]) { const u = a - s * 0.078, v = b - 0.075, e = max(abs(u) - 0.042, abs(v) - 0.046), fl = max(abs(u) - 0.044, abs(v - 0.034) - 0.0145 + 0.005 * abs(u / 0.04)); if (c < 0) d -= 0.0038 * step(0.002, -0.001, e) + 0.0045 * step(0.0015, -0.0015, fl); } // chest pockets
+    }
+    return d * 0.85;
+  }; S.add(jac, { mat: JAC, k: 0.0 });
+  for (let i = 0; i < 6; i++) { let p = ap(J.V[9], [0.002, 0.15 - i * 0.058, -0.13]); const f = nrm(rv(J.V[9].r, [0, 0, -1])); for (let q = 0; q < 12; q++) p = add(p, f, -jac(...p) * 0.9); if (i === 4) continue; const b = E(...p, 0.0082, 0.0082, 0.005, J.V[9].r); S.add(b, { mat: BUT, k: 0.0008 }); }
+  // Collar, open at the throat.
+  { const cf = J.V[18], c = (x, y, z) => { const [a, b, e] = fF(18, x, y, z), r = hypot(a, (e + 0.004) * 0.92), an = atan2(a, -e), rr = 0.064 + 0.32 * (b + 0.012) * -0.35 + 0.01 * step(0.9, 0.3, abs(an)), v = b + 0.006; let d = max(abs(r - rr - max(0, -v) * 0.55) - 0.0042, abs(v) - 0.03 + 0.008 * noise(an * 3, 2, 1), 0.34 - abs(an) - v * 3.0); return d * 0.8; }; c.bound = [...cf.p, 0.11]; S.add(c, { mat: JAC, k: 0.006 }); }
+  // Sam Browne: waist belt, cross strap, buckle, holster-pouch.
+  const band = (p0, n, w, t, th, clip) => { const N = nrm(n); return (x, y, z) => { const s = (x - p0[0]) * N[0] + (y - p0[1]) * N[1] + (z - p0[2]) * N[2]; if (abs(s) > w + 0.05) return abs(s) - w; const d = jh(x, y, z) - t - 0.006 * fold(x, y, z, 7); return smax(max(abs(d) - th, abs(s) - w), clip ? clip(x, y, z) : -1, 0.002) * 0.85; }; };
+  const bc = fr(4, [0, 0, -0.03]), armClip = (x, y, z) => { let m = -1; for (const a of Ar) { const u = vsub(a.wr, a.el), h = clamp(((x - a.el[0]) * u[0] + (y - a.el[1]) * u[1] + (z - a.el[2]) * u[2]) / dot(u, u)), q = lerp3(a.el, a.wr, h); m = max(m, 0.066 - hypot(x - q[0], y - q[1], z - q[2])); const v = vsub(a.el, a.sh), h2 = clamp(((x - a.sh[0]) * v[0] + (y - a.sh[1]) * v[1] + (z - a.sh[2]) * v[2]) / dot(v, v)), q2 = lerp3(a.sh, a.el, h2); if (h2 > 0.15) m = max(m, 0.08 - hypot(x - q2[0], y - q2[1], z - q2[2])); } return m; };
+  S.add(band(bc, up, 0.022, 0.011, 0.0042, armClip), { mat: LEA, b: [...bc, 0.24], k: 0.001 }); const sd = nrm(cross(vsub(fr(15, [0.11, 0.05, -0.03]), fr(4, [-0.12, 0.0, -0.06])), rv(J.V[9].r, [0, 0, -1]))); S.add(band(fr(9, [0.0, 0.03, -0.1]), sd, 0.015, 0.0135, 0.0036, armClip), { mat: LEA, b: [...fr(9, [0, 0.03, -0.05]), 0.26], k: 0.001 });
+  { let p = add(bc, rv(J.V[4].r, [0.045, 0, -1]), 0.16); const f = nrm(rv(J.V[4].r, [0, 0, -1])); for (let q = 0; q < 14; q++) p = add(p, f, -(jh(...p) - 0.016) * 0.9); const m = { p, r: J.V[4].r }, B = new Fast(0.04, 0.13); B.add(Bx(0, 0, 0, 0.029, 0.024, 0.005, 0.005), { mat: BRA }).sub(Bx(0, 0, 0, 0.02, 0.0155, 0.02, 0.003), { k: 0.001 }).add(Bx(0.004, 0, -0.001, 0.02, 0.0025, 0.003, 0.001), { mat: BRA }); const q = new Placed(B, m); S.add(q, { b: q.bound }); }
+  { let p = add(bc, rv(J.V[4].r, [1, -0.05, -0.35]), 0.17); const dir = nrm(rv(J.V[4].r, [1, 0, -0.35])); for (let q = 0; q < 14; q++) p = add(p, dir, -(jh(...p) - 0.03) * 0.9); const B = new Fast(0.04, 0.13); B.add(Bx(0, -0.03, 0, 0.05, 0.05, 0.026, 0.014), { mat: LEA }).add(Bx(0, 0.0, -0.007, 0.053, 0.03, 0.026, 0.012), { mat: LEA, k: 0.001 }).add(E(0, -0.022, -0.034, 0.007, 0.007, 0.005), { mat: BRA, k: 0.001 }); const q = new Placed(B, aim(p, [-up[0], -up[1], -up[2]], dir)); S.add(q, { b: q.bound, k: 0.002 }); }
+  // ---- flesh
+  const hm = { p: add(J.head.p, rv(J.head.r, [0, 0.008, 0])), r: J.head.r }, hd = new Placed(mummyHead(0.55, { hair: 0.32, twist: 0.05, seed: 3, neck: 0 }), hm, { scale: 1.02 }); S.add(hd, { b: hd.bound, k: 0.002 });
+  { const hb = ap(hm, [0, -0.035, 0.028]), n0 = fr(17, [0, 0, 0.004]), t = T([n0, fr(20, [0, 0, 0.002]), hb], [0.05, 0.036, 0.034]); S.add(t, { mat: SKIN, b: t.bound, k: 0.018 }); for (const s of [1, -1]) { const c = T([ap(hm, [0.05 * s, -0.03, 0.02]), lerp3(ap(hm, [0.05 * s, -0.03, 0.02]), fr(16, [0.014 * s, 0.01, -0.07]), 0.5), fr(16, [0.014 * s, 0.01, -0.07])], [0.008, 0.0068, 0.0075]); S.add(c, { mat: SKIN, b: c.bound, k: 0.012 }); } const w = T([ap(hm, [0, -0.07, -0.03]), fr(18, [0, 0, -0.045]), fr(16, [0, 0.01, -0.06])], [0.012, 0.015, 0.012]); S.add(w, { mat: SKIN, b: w.bound, k: 0.014 }); }
+  const aR = aim(Ar[0].el, vsub(Ar[0].wr, Ar[0].el), [0, 1, -0.3]), aL = aim(Ar[1].el, vsub(Ar[1].wr, Ar[1].el), [0.3, -0.3, 1]); for (const [m, mi] of [[aR, false], [aL, true]]) { const q = new Placed(mummyArm(), m, { mirror: mi }); S.add(q, { b: q.bound, k: 0.002 }); }
+  const h1 = new Placed(mummyHand([0.25, 0.42, 0.5, 0.55, 0.62], 0.1), aim(Ar[0].wr, nrm([0.02, -0.14, -1]), [-0.12, 1, -0.1]), {}); S.add(h1, { b: h1.bound, k: 0.006 }); // palm up, reaching
+  const h2 = new Placed(mummyHand([0.35, 0.34, 0.36, 0.38, 0.4], 0.12), aim(Ar[1].wr, nrm([1, 0.02, -0.1]), nrm([0.05, -0.45, 1])), { mirror: true }); S.add(h2, { b: h2.bound, k: 0.006 }); // clamped on the wound
+  // ---- props
+  const bag = new Placed(satchel(), M([0.47, 0, 0.1], rot(0.1, 0.32, -0.05))); S.add(bag, { b: bag.bound }); const hp = new Placed(helmet(), { p: [-0.45, 0.112, -0.3], r: (() => { const Y = nrm([-0.62, 0.36, 0.42]), F0 = [-0.35, 0.5, -0.8], F = nrm(add(F0, Y, -dot(F0, Y))), Z = [-F[0], -F[1], -F[2]], X = cross(Y, Z); return [X[0], Y[0], Z[0], X[1], Y[1], Z[1], X[2], Y[2], Z[2]]; })() }, { scale: 1.02 }); S.add(hp, { b: hp.bound });
+  // Dried pool and a scatter of cigarette card / map scraps.
+  const pool = (x, z) => hypot((x + 0.02) * 0.9, (z + 0.16) * 1.0) - 0.23 + 0.1 * fbm(x * 6, 4, z * 6, 3) + 0.02 * noise(x * 26, 1, z * 26); S.add((x, y, z) => smax(y - 0.004, pool(x, z) * 0.6, 0.003), { mat: { c: BLOOD, r: 0.4, m: 0, d: 0 }, b: [0, 0, -0.16, 0.42] });
+  S.add(Bx(0.17, 0.006, -0.46, 0.055, 0.0026, 0.038, 0.002, rot(0.03, 0.5, 0.04)), { mat: CARD }).add(Bx(0.23, 0.006, -0.42, 0.028, 0.0026, 0.045, 0.002, rot(-0.04, 1.2, 0.05)), { mat: CARD });
+  S.and((x, y, z) => max(-y, z - 0.35), { k: 0.003 });
+  S.paint = (st, x, y, z, a, b, c, ao, cav) => {
+    const n = fbm(x * 6 + 2, y * 6, z * 6, 4), f = fbm(x * 40, y * 40, z * 40, 3), isB = st.c[0] < 0.18 && st.c[1] < 0.034;
+    if (isB) { st.c = BLOOD.map((q) => q * (0.7 + n + f * 0.6)); st.r = clamp(0.82 + n * 0.4, 0.6, 0.95); return; }
+    if (st.d === 0 && st.c[0] > st.c[2] * 1.7 && st.c[0] > 0.24) skinPaint(st, x, y, z, ao, cav, 5);
+    else if (st.d === 1) { const k = clamp((1 - ao) * 0.7 + clamp(-cav) * 0.22 + step(0.05, 0.5, n) * 0.4); st.c = st.c.map((q, i) => mix(q, [0.06, 0.05, 0.035][i], k * 0.75) * (0.94 + f * 0.45) + max(0, cav) * [0.035, 0.033, 0.026][i]); }
+    else { const k = clamp((1 - ao) * 0.8 + clamp(-cav) * 0.5 + max(0, n) * 0.7); st.c = st.c.map((q, i) => mix(q, st.m > 0.3 ? [0.12, 0.13, 0.08][i] : [0.05, 0.04, 0.03][i], k * 0.8) + max(0, cav) * 0.07); st.r = clamp(st.r + k * 0.3, 0.1, 1); }
+    // Blood soaked outwards from the wound and down into the lap.
+    const w = hypot((x - wx) * 1.0, (y - wy) * (y < wy ? 0.55 : 1.3), (z - wz) * 0.8) + 0.07 * n + 0.02 * f, bl = step(0.21, 0.1, w) * (st.r < 0.2 ? 0 : 1), rim = step(0.235, 0.2, w) * 0.35; st.c = st.c.map((q, i) => mix(q, BLOOD[i] * (0.85 + f), max(bl * 0.93, rim))); st.r = mix(st.r, 0.72, bl * 0.8);
+    const dust = step(0.35, 0.95, b) * clamp(0.32 + n * 0.8) * 0.5, mud = step(0.09, 0.0, y + n * 0.05) * 0.6; st.c = st.c.map((q, i) => mix(mix(q, [0.34, 0.3, 0.24][i], dust), [0.15, 0.125, 0.095][i], mud)); st.r = mix(st.r, 0.95, max(dust, mud) * 0.8); st.m *= 1 - max(dust, mud) * 0.7;
+  };
+  return { sculpt: S, min: [-0.68, -0.02, -1.0], max: [0.76, 1.02, 0.37], voxel: 0.0026, tris: 86000, aoRadius: 0.13, cavity: 0.005, lipschitz: 2, normalWeight: 0.4, meta: { ...Object.fromEntries(Object.entries({ head: J.head.p, handR: J.armR.wr, handL: J.armL.wr, pelvis: J.V[0].p }).map(([k, p]) => [k, p.map((q) => +q.toFixed(3))])), wound: [wx, wy, wz], bag: [0.47, 0, 0.1], helmet: [-0.45, 0.11, -0.3] } };
+};
+const sign0 = (v) => (v < 0 ? -1 : 1);

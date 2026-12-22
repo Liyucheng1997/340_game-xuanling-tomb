@@ -196,6 +196,14 @@ export class AudioEngine {
       case 'drip': this.osc(o, t, { freq: 1400 + r() * 900, to: 500, dur: 0.12, vol: V(0.2) }); break;
       case 'pebbles': for (let i = 0; i < 7; i++) this.noiseHit(o, t + i * 0.07 + r() * 0.05, { freq: 2000 + r() * 2000, q: 3, dur: 0.03, vol: V(0.2) }); break;
       case 'eat': this.noiseHit(o, t, { type: 'highpass', freq: 3000, dur: 0.4, vol: V(0.15), attack: 0.1 }); break;
+      case 'stone-turn': this.noiseHit(o, t, { type: 'bandpass', freq: 340 + r() * 120, q: 3, dur: 0.55, vol: V(0.8), buf: this.brown, attack: 0.08 }); this.noiseHit(o, t + 0.1, { freq: 1900, q: 5, dur: 0.3, vol: V(0.08), attack: 0.05 }); break;
+      case 'knock': this.osc(o, t, { freq: 118, to: 74, dur: 0.16, vol: V(0.9) }); this.noiseHit(o, t, { type: 'lowpass', freq: 900, dur: 0.05, vol: V(0.7) }); break;
+      case 'drag': for (let i = 0; i < 3; i++) this.noiseHit(o, t + i * 1.05, { type: 'bandpass', freq: 520 + r() * 160, q: 1.4, dur: 0.75, vol: V(0.55), buf: this.brown, attack: 0.25, sweep: 300 }); break;
+      case 'breath-near': for (let i = 0; i < 2; i++) { this.noiseHit(o, t + i * 1.7, { freq: 760, q: 1.6, dur: 0.75, vol: V(0.42), attack: 0.35, sweep: 1300 }); this.noiseHit(o, t + 0.85 + i * 1.7, { freq: 980, q: 1.4, dur: 0.8, vol: V(0.34), attack: 0.1, sweep: 420 }); this.osc(o, t + 0.9 + i * 1.7, { type: 'sawtooth', freq: 46 + r() * 8, dur: 0.6, vol: V(0.05), attack: 0.1 }); } break;
+      case 'buzz': for (let i = 0; i < 7; i++) this.osc(o, t + i * 0.07 * (0.6 + r()), { type: 'square', freq: 100, dur: 0.03, vol: V(0.09) }); break;
+      case 'dread': for (const f of [55, 58.6, 82.7, 87.2, 392, 415, 440]) this.osc(o, t, { type: f > 300 ? 'sine' : 'sawtooth', freq: f, to: f * (f > 300 ? 1.09 : 0.94), dur: 2.6, vol: V(f > 300 ? 0.035 : 0.06), attack: 0.5 }); this.noiseHit(o, t, { freq: 2200, q: 0.8, dur: 1.8, vol: V(0.08), attack: 0.7, sweep: 5200 }); break;
+      case 'scream': this.voice(o, t, 210 + r() * 30, 1.3, V(0.95), 1.6); this.voice(o, t + 0.02, 318, 1.1, V(0.5), 2); this.noiseHit(o, t, { freq: 2600, q: 0.9, dur: 1.1, vol: V(0.5), attack: 0.01, sweep: 900 }); this.osc(o, t, { freq: 48, to: 26, dur: 1, vol: V(1) }); break;
+      case 'bell': this.metal(o, t, 520 + r() * 160, 2.6, V(0.3)); break;
       case 'stinger': this.stinger(o, t, V(1)); break;
       case 'taiko': this.taiko(o, t, V(1)); break;
       case 'gong': this.metal(o, t, 110, 5, V(0.6)); this.osc(o, t, { freq: 55, dur: 4, vol: V(0.3) }); break;

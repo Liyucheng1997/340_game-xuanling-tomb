@@ -6,6 +6,9 @@ import { LightPool, Particles, createDust, fxTime } from '../gfx/fx.js';
 import { materials } from '../gfx/materials.js';
 import { viewItem } from '../world/characters.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { initTexgen } from '../gfx/texgen.js';
+import { linkReflection } from '../gfx/surfaces.js';
+import { lampCookie } from '../gfx/textures.js';
 import { Level } from './level.js';
 import { Player } from './player.js';
 import { UI } from '../ui/ui.js';
@@ -22,12 +25,20 @@ function load(key, fallback) {
 }
 function store(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage unavailable */ } }
 
+const LAMP = 135, SPILL = 7;
+function tombEnvironment() {
+  const s = new T.Scene(), room = new T.Mesh(new T.BoxGeometry(10, 6, 10), new T.MeshBasicMaterial({ color: 0x0c0b09, side: T.BackSide })); s.add(room);
+  for (const [x, y, z, w, h, c, k] of [[0, 1.5, -4.8, 3.5, 2.2, 0xffd9a0, 1.6], [-4.8, 0.5, 1, 2, 1.4, 0xff9a4a, 1.0], [4.8, 1, -1, 1.2, 2.6, 0x7fb0a0, 0.6], [0, -2.9, 0, 5, 5, 0x5a4a36, 0.35]]) { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(k), side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); s.add(m); }
+  return s;
+}
+
 export class Game {
   constructor(canvas) {
     this.engine = new Engine(canvas);
     this.input = new Input(canvas);
     this.audio = audio;
     this.settings = load(SETTINGS_KEY, DEFAULT_SETTINGS);
+    initTexgen(this.engine.renderer, this.settings.quality); linkReflection(this.engine.reflect);
     this.save = load(SAVE_KEY, { started: false, current: 0, unlocked: 0, best: {}, treasures: [] });
     this.save.best ||= {}; this.save.treasures ||= [];
     this.player = new Player();
@@ -55,15 +66,18 @@ export class Game {
     this.hemi = new T.HemisphereLight(0x2e3838, 0x0e0b08, 0.4);
     scene.add(this.hemi);
     // Helmet lamp: a shadowed hot-spot plus a wide soft spill and a tiny bounce light.
-    this.lamp = new T.SpotLight(0xfff0d6, 58, 36, 0.46, 0.6, 1.6);
-    this.lamp.castShadow = true;
-    this.lamp.shadow.mapSize.set(1024, 1024);
-    this.lamp.shadow.camera.near = 0.1; this.lamp.shadow.camera.far = 32;
-    this.lamp.shadow.bias = -0.0004; this.lamp.shadow.normalBias = 0.03;
-    this.spill = new T.SpotLight(0xffe6c0, 6, 16, 1.1, 1, 1.7);
+    this.lamp = new T.SpotLight(0xfff0d6, LAMP, 44, 0.5, 0.75, 1.12);
+    this.lamp.castShadow = true; this.lamp.map = lampCookie();
+    this.lamp.shadow.mapSize.set(2048, 2048);
+    this.lamp.shadow.camera.near = 0.12; this.lamp.shadow.camera.far = 32;
+    this.lamp.shadow.bias = -0.00025; this.lamp.shadow.normalBias = 0.012; this.lamp.shadow.radius = 2.2;
+    this.spill = new T.SpotLight(0xffe6c0, SPILL, 18, 1.12, 1, 1.35);
     this.bounce = new T.PointLight(0xffe0b0, 1.1, 5, 2);
     scene.add(this.lamp, this.lamp.target, this.spill, this.spill.target, this.bounce);
     this.lightPool = new LightPool(scene, 8);
+    e.lamp = this.lamp; e.pool = this.lightPool;
+    // A dim, warm tomb environment so bronze and wet stone have something to reflect.
+    const pm = new T.PMREMGenerator(e.renderer); scene.environment = pm.fromScene(tombEnvironment(), 0.03).texture; scene.environmentIntensity = 0.1;
     this.sparks = new Particles(500, { additive: true });
     this.smoke = new Particles(600, { texture: 'smoke' });
     scene.add(this.sparks.object, this.smoke.object);
@@ -106,7 +120,7 @@ export class Game {
     this.audio.volume = { master: s.master, music: s.music, sfx: s.sfx };
     this.audio.applyVolume();
   }
-  changeSetting(key, value) { this.settings[key] = value; this.applySettings(); store(SETTINGS_KEY, this.settings); }
+  changeSetting(key, value) { this.settings[key] = value; if (key === 'quality') this.settings.qualitySet = true; this.applySettings(); store(SETTINGS_KEY, this.settings); }
   writeSave() { store(SAVE_KEY, this.save); }
 
   // ---------------------------------------------------------------- flow
@@ -340,7 +354,9 @@ export class Game {
     this.writeSave();
   }
 
-  alarm() { this.fear = Math.min(1, this.fear + 0.6); }
+  alarm(k = 0.6) { this.fear = Math.min(1, this.fear + k); }
+  // Headlamp stutter used by scares; the light always comes back.
+  lampFlicker(sec) { this.flickT = Math.max(this.flickT || 0, sec); if (this.player.lampOn) this.audio.play('buzz', { volume: 0.5 }); }
 
   // ---------------------------------------------------------------- per-frame gameplay
   handleInput(dt) {
@@ -536,7 +552,7 @@ export class Game {
     fx.uGas.value = this.gasFx || 0;
     const fog = e.scene.fog, gas = this.gasFx || 0;
     fog.color.setRGB(0.012 + gas * 0.03, 0.016 + gas * 0.07, 0.016 + gas * 0.025);
-    fog.density = 0.04 + gas * 0.09;
+    fog.density = 0.028 + gas * 0.09; e.pVol.uniforms.uGas.value = gas;
     this.audio.setMuffle(low * 0.5 + (this.state === 'playing' ? 0 : 0.6));
     // Gas wisps near the player.
     if (gas > 0.1 && Math.random() < 0.8) {
@@ -556,9 +572,11 @@ export class Game {
     this.bounce.position.copy(cam.position).addScaledVector(fwd, 0.8);
     let k = p.lampOn ? 1 : 0;
     if (p.lampOn && v.battery < 18) k *= Math.random() < 0.06 ? 0.15 : 0.55 + (v.battery / 18) * 0.45;
+    if (this.flickT > 0) { this.flickT -= 1 / 60; k *= Math.random() < 0.55 ? 0.02 + Math.random() * 0.12 : 0.6; }
     this.lampLevel = (this.lampLevel ?? 1) + (k - (this.lampLevel ?? 1)) * 0.5;
-    this.lamp.intensity = 58 * this.lampLevel;
-    this.spill.intensity = 6 * this.lampLevel;
+    this.lamp.intensity = LAMP * this.lampLevel;
+    this.spill.intensity = SPILL * this.lampLevel;
+    this.engine.scene.environmentIntensity = 0.02 + 0.09 * this.lampLevel;
     this.bounce.intensity = 1.1 * this.lampLevel;
     this.viewLight.intensity = 0.1 + 0.9 * this.lampLevel;
     this.engine.viewScene.environmentIntensity = 0.02 + 0.1 * this.lampLevel;
@@ -614,7 +632,13 @@ export class Game {
   // ---------------------------------------------------------------- main loop
   loop() {
     requestAnimationFrame(this.loop);
-    this.tick(Math.min(this.clock.getDelta(), 0.05));
+    const dt = this.clock.getDelta(); this.autoQuality(dt); this.tick(Math.min(dt, 0.05));
+  }
+  // Step the preset down once if this machine clearly cannot hold a playable rate; never overrides a manual choice.
+  autoQuality(dt) {
+    if (this.settings.qualitySet || document.hidden || dt > 0.4 || this.state !== 'playing') return; const a = this.aq ||= { t: 0, n: 0 }; a.t += dt; a.n++;
+    if (a.t < 5) return; const ms = a.t / a.n * 1000; this.aq = null; const next = { high: 'medium', medium: 'low' }[this.settings.quality];
+    if (ms > 30 && next) { this.settings.quality = next; this.applySettings(); this.ui.syncSettings(this.settings); this.ui.toast(`画质已自动调整为「${next === 'medium' ? '均衡' : '流畅'}」`); }
   }
 
   tick(dt, render = true) {
@@ -638,9 +662,9 @@ export class Game {
     this.lockWait = this.state === 'playing' && !this.input.locked && !this.input.dragLook ? (this.lockWait || 0) + dt : 0;
     this.ui.lockTip(this.lockWait > 0.4);
     if (this.state === 'menu') {
-      const t = this.time * 0.05 + 0.6, c = { x: 11, z: 10.4 };
-      e.camera.position.set(c.x + Math.sin(t) * 4.4, 1.8 + Math.sin(t * 0.7) * 0.25, c.z + Math.cos(t) * 4.4);
-      e.camera.lookAt(c.x - 1.2 * Math.cos(t), 0.9, c.z + 1.2 * Math.sin(t));
+      // Slow drifting dolly: candles and coffin in front, the bronze tree towering behind.
+      const t = this.time * 0.07; e.camera.position.set(11 + Math.sin(t) * 1.9, 1.35 + Math.sin(t * 0.7) * 0.22, 20.1 + Math.cos(t * 0.6) * 0.5);
+      e.camera.lookAt(9.2 + Math.sin(t) * 0.5, 2.35, 7);
       L.update(dt);
     } else if (this.state === 'card' || this.state === 'dead') {
       this.player.applyCamera(e.camera, this.time, this.settings);
@@ -652,7 +676,7 @@ export class Game {
     if (L) {
       this.updateLamp();
       this.updateAtmosphere(dt);
-      this.lightPool.update(e.camera.position, this.time, dt);
+      this.lightPool.update(e.camera.position, this.time, dt, this.state === 'menu' ? null : (p) => L.litFrom(p));
       const fwd = e.camera.getWorldDirection(new T.Vector3());
       this.audio.setListener(e.camera.position, fwd);
     }

@@ -1,8 +1,7 @@
 import * as T from 'three';
 import { Entity } from './base.js';
 import { CELL, hasLOS, findPath, resolveCircle, floorAt, toCell } from './grid.js';
-import { zombieModel, poseZombie, beetleGeometry } from '../world/characters.js';
-import { materials } from '../gfx/materials.js';
+import { zombieModel, poseZombie, beetleMesh } from '../world/characters.js';
 import * as P from '../world/props.js';
 
 const tmp = new T.Vector3();
@@ -12,7 +11,7 @@ const angleTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 export class BeetleSwarm {
   constructor(L) {
     this.L = L; this.max = 140; this.list = [];
-    this.mesh = new T.InstancedMesh(beetleGeometry(), materials().beetle, this.max);
+    this.mesh = beetleMesh(this.max);
     this.mesh.count = 0; this.mesh.castShadow = true; this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
     L.root.add(this.mesh);
@@ -100,7 +99,7 @@ export class BeetleSwarm {
     list.forEach((b, i) => {
       o.position.set(b.x, 0.02 + Math.abs(Math.sin(b.t * 20)) * 0.01, b.z);
       o.rotation.set(Math.sin(b.t * 25) * 0.08, b.h, 0);
-      o.scale.setScalar(1.25);
+      o.scale.setScalar(0.85 + (Math.floor(b.speed * 977) % 10) * 0.05);
       o.updateMatrix();
       this.mesh.setMatrixAt(i, o.matrix);
     });
@@ -270,7 +269,7 @@ export class Zombie extends Entity {
     pos.x = tp.x; pos.z = tp.z;
     this.group.rotation.y = this.yaw;
 
-    poseZombie(this.model, this.t, { walk: Math.min(1.2, moving), speed: 0.8 + moving * 0.5, reach: this.state === 'chase' || this.state === 'attack' ? 1 : 0.35, lunge: this.lunge, stagger: this.state === 'stagger' ? 1 : 0 });
+    poseZombie(this.model, this.t, { walk: Math.min(1.2, moving), speed: 0.8 + moving * 0.5, alert: this.state === 'chase' || this.state === 'attack' ? 1 : 0, reach: this.state === 'chase' || this.state === 'attack' ? 1 : 0.35, lunge: this.lunge, stagger: this.state === 'stagger' ? 1 : 0 });
 
     this.growlT -= dt;
     if (this.growlT <= 0 && d < 20) { this.growlT = 3 + Math.random() * 6; L.sfx('growl', { pos: this.eyePos(), volume: this.state === 'chase' ? 1 : 0.6 }); }
@@ -289,7 +288,7 @@ export class Zombie extends Entity {
   }
   hoof() {
     if (this.dead || this.state === 'coffin') return false;
-    const m = P.itemModel('hoof'); m.position.set(0, -0.05, -0.12); m.rotation.x = Math.PI / 2; this.model.jaw.add(m);
+    const m = P.itemModel('hoof'); m.position.set(0, -0.045, -0.1); m.rotation.x = Math.PI / 2; this.model.jaw.add(m);
     this.kill();
     return true;
   }
@@ -370,7 +369,7 @@ export class Boss extends Zombie {
   }
   hoof() {
     if (!this.vulnerable || this.dead) return false;
-    const m = P.itemModel('hoof'); m.position.set(0, -0.05, -0.12); m.rotation.x = Math.PI / 2; this.model.jaw.add(m);
+    const m = P.itemModel('hoof'); m.position.set(0, -0.045, -0.1); m.rotation.x = Math.PI / 2; this.model.jaw.add(m);
     this.kill();
     return true;
   }
@@ -407,9 +406,8 @@ export class Boss extends Zombie {
       }
       case 'kneel': {
         this.kneelT -= dt;
-        poseZombie(this.model, this.t, { reach: 0.1, stagger: 0.4 });
-        this.model.body.position.y = -0.5; this.model.spine.rotation.x = 0.8;
-        if (this.kneelT <= 0) { this.state = 'chase'; this.model.body.position.y = 0; L.sfx('roar', { pos: this.eyePos() }); this.huntT = 14; }
+        poseZombie(this.model, this.t, { reach: 0.1, stagger: 0.15, kneel: 1 });
+        if (this.kneelT <= 0) { this.state = 'chase'; L.sfx('roar', { pos: this.eyePos() }); this.huntT = 14; }
         this.group.rotation.y = this.yaw;
         return;
       }
@@ -424,7 +422,7 @@ export class Boss extends Zombie {
         this.phaseT += dt; faceP();
         const k = Math.min(1, this.phaseT / 1.2);
         poseZombie(this.model, this.t, { reach: 1 + k * 0.6, lunge: -k });
-        this.model.arms.forEach((a) => { a.shoulder.rotation.x = -2.6 * k; });
+        this.model.arms.forEach((a) => { a.shoulder.rotation.x = 2.7 * k; a.elbow.rotation.x = 0.5 * k; });
         if (Math.random() < dt * 20) L.smoke.emit({ x: pos.x + (Math.random() - 0.5) * 3, y: 0.1, z: pos.z + (Math.random() - 0.5) * 3, vx: -(Math.random() - 0.5), vy: 0.2, vz: -(Math.random() - 0.5), life: 1, size: 0.3, grow: 0.3, r: 0.5, g: 0.45, b: 0.4, a: 0.3 });
         if (this.phaseT > 1.2) {
           L.sfx('slam', { pos, volume: 1.2 }); L.shake(0.9);

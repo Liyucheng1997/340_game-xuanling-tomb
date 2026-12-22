@@ -13,6 +13,7 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "meshoptimizer": "^1.3.0",
     "vite": "^7.1.7"
   },
   "description": "玄陵 · 长明之下 —— 第一人称中式古墓探险游戏（Three.js）"

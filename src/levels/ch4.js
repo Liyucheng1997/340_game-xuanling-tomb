@@ -63,7 +63,7 @@ export default {
     S: { type: 'start', floor: '.', dir: 's' },
     n: [{ type: 'note', floor: ':', note: NOTE_ZHOU_3 }, { type: 'trigger', id: 'flip' }],
     Q: { type: 'slab', floor: '|' },
-    q: [{ type: 'slab', floor: '|' }, { type: 'pickup', item: 'treasure', model: 'sword', treasure: { id: 'c4t1', name: '越式青铜矛', desc: '矛身铸着鸟篆铭文，是南方的样式。' } }],
+    q: [{ type: 'slab', floor: '|' }, { type: 'pickup', item: 'treasure', model: 'spear', treasure: { id: 'c4t1', name: '越式青铜矛', desc: '矛身铸着鸟篆铭文，是南方的样式。' } }],
     F: { type: 'flip', floor: 'f' },
     x: [{ type: 'flip', floor: 'f' }, { type: 'pitCorpse' }],
     k: [{ type: 'checkpoint', floor: ':', dir: 's' }],
@@ -80,11 +80,18 @@ export default {
     E: { type: 'door', id: 'sandOut', floor: ':', kind: 'stone', script: true, lockedMsg: '石门严丝合缝，门缝里在往外渗沙。' },
     c: { type: 'checkpoint', floor: ',', dir: 'e' },
     W: [{ type: 'altar', floor: ',' }, { type: 'pickup', item: 'wick', on: 'altar' }],
-    T: { type: 'pickup', floor: ',', item: 'treasure', model: 'seal', treasure: { id: 'c4t2', name: '鎏金铜虎镇', desc: '压席用的小铜虎，蜷着身子，鎏金还剩一半。' } },
+    T: { type: 'pickup', floor: ',', item: 'treasure', model: 'tigerweight', treasure: { id: 'c4t2', name: '鎏金铜虎镇', desc: '压席用的小铜虎，蜷着身子，鎏金还剩一半。' } },
     b: { type: 'pickup', floor: ',', item: 'treasure', model: 'bell', treasure: { id: 'c4t3', name: '青铜铎', desc: '铎舌还在，一晃就响——最好别晃。' } },
     O: { type: 'boulder', id: 'boulder', floor: ',', path: [[17, 28], [17, 20], [17, 4], [17, 3]] },
     X: { type: 'trigger', id: 'exit', floor: '.' },
   },
+  extra: [
+    { type: 'model', name: 'handbone', at: [[2, 14, { ox: -0.98, y: 1.2, rz: -1.4 }], [2, 15, { ox: 0.98, y: 1.5, rz: 1.35 }], [2, 17, { ox: -0.98, y: 0.8, rz: -1.2 }], [2, 18, { ox: 0.98, y: 1.1, rz: 1.5 }], [2, 19, { ox: -0.98, y: 1.6, rz: -1.5 }]] },
+    { type: 'model', name: 'skeleton-sitting', at: [[2, 19, { oz: 0.1, ox: 0.62, yaw: Math.PI / 2 }]] },
+    { type: 'figure', kind: 'soldier', dir: 's', at: [[15, 20, { oz: -0.3 }], [19, 20, { oz: -0.3 }]] },
+    { type: 'figure', kind: 'attendant', at: [[15, 27, { dir: 'e', ox: -0.35 }], [19, 23, { dir: 'w', ox: 0.35 }], [19, 25, { dir: 'w', ox: 0.35 }]] },
+    { type: 'model', name: 'skeleton-lying', at: [[17, 8, { ox: -0.55, yaw: 0.2 }], [18, 11, { yaw: 1.5 }]] },
+  ],
   setup(L) {
     L.objective('穿过墓道');
     L.on('trigger:flip', () => {

@@ -88,6 +88,16 @@ export default {
     N: { type: 'door', id: 'escape', floor: ':', kind: 'stone', script: true, lockedMsg: '北墙上有一道新鲜的裂缝，后面是空的。' },
     R: { type: 'ropeExit', floor: '^' },
   },
+  extra: [
+    { type: 'bronzetree', at: [[13, 10, { oz: -0.6 }]], yaw: 0.2 },
+    { type: 'light', at: [[12, 11, { oz: -0.3 }]], y: 1.2, color: 0x5dffc4, intensity: 26, distance: 12 },
+    { type: 'light', at: [[15, 10]], y: 6, color: 0x4fc0a0, intensity: 26, distance: 12 },
+    { type: 'model', name: 'skullwall', yaw: Math.PI, oz: -0.92, at: [[8, 8], [9, 8], [10, 8], [11, 8], [15, 8], [16, 8], [17, 8], [18, 8]] },
+    { type: 'figure', kind: 'soldier', at: [[7, 11, { dir: 'e', ox: -0.5 }], [7, 14, { dir: 'e', ox: -0.5 }], [7, 17, { dir: 'e', ox: -0.5 }], [19, 11, { dir: 'w', ox: 0.5 }], [19, 14, { dir: 'w', ox: 0.5 }], [19, 17, { dir: 'w', ox: 0.5 }]] },
+    { type: 'figure', kind: 'attendant', dir: 'n', at: [[9, 20, { oz: 0.4 }], [11, 20, { oz: 0.4 }], [15, 20, { oz: 0.4 }], [17, 20, { oz: 0.4 }]] },
+    { type: 'model', name: 'skeleton-crawl', at: [[13, 22, { yaw: Math.PI, ox: -0.4 }], [10, 15, { yaw: 2 }]] },
+    { type: 'model', name: 'handbone', at: [[13, 26, { ox: -0.98, y: 1.3, rz: -1.4 }], [13, 23, { ox: 0.98, y: 0.9, rz: 1.4 }]] },
+  ],
   setup(L) {
     L.objective('进入主墓室');
     L.on('trigger:enter', () => L.say('（前面……就是主墓室了。）', 3));

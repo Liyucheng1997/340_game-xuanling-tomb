@@ -41,6 +41,8 @@ export function parseLevel(def) {
       cells.push({ c, r, ch, key, floor, arch: null, noArch: false });
     }
   }
+  // Extra set dressing listed by cell instead of drawn on the map.
+  for (const spec of def.extra || []) for (const [c, r, over] of spec.at || [[spec.c, spec.r]]) { const e = { ...spec, ...over, c, r, x: (c + 0.5) * CELL + (over?.ox ?? spec.ox ?? 0), z: (r + 0.5) * CELL + (over?.oz ?? spec.oz ?? 0) }; delete e.at; entities.push(e); }
   const grid = { w, h, cells, entities, colliders: [], floors };
   for (const e of entities) if (e.noArch || e.type === 'door') cellAt(grid, e.c, e.r).noArch = true;
   for (const cell of cells) {

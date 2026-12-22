@@ -5,8 +5,11 @@ import { createEntity, YAW } from './entities.js';
 import { BeetleSwarm } from './enemies.js';
 import * as P from '../world/props.js';
 import { materials } from '../gfx/materials.js';
+import { shellMaterial } from '../gfx/surfaces.js';
 import { mulberry32 } from '../core/rng.js';
 import { makeFlame } from '../gfx/fx.js';
+import { Dread } from './scares.js';
+import { SculptCuller, model } from '../world/models.js';
 
 // Runtime for one chapter: world objects, entities, scripted events and hazards.
 export class Level {
@@ -25,11 +28,11 @@ export class Level {
     this.root.add(buildShell(this.grid));
     this.decor = new T.Group();
     this.root.add(this.decor);
-    this.decorate();
-    this.beetles = new BeetleSwarm(this);
+    this.figures = []; this.decorate();
+    this.beetles = new BeetleSwarm(this); this.dread = new Dread(this);
     this.sand = new Sand(this);
     this.collapse = new Collapse(this);
-    for (const spec of this.grid.entities) this.spawnSpec(spec);
+    for (const spec of [...this.grid.entities, ...this.figures]) this.spawnSpec(spec);
     this.nav = buildNav(this.grid);
     // Collapse static props into a handful of draw calls.
     P.mergeStatic(this.decor);
@@ -38,6 +41,21 @@ export class Level {
     this.start = { x: start.x, z: start.z, yaw: YAW[start.dir || 'n'] };
     this.checkpoint = { ...this.start };
     this.shaftLight();
+    this.culler = new SculptCuller(this.root, (cam, p, r) => this.canSee(cam, p, r)); this.culler.scan(); this.childCount = this.root.children.length;
+  }
+
+  // Cells the open air connects to the player within a few rooms; lights elsewhere stay dark.
+  reachCells() {
+    const p = this.game.engine.camera.position, g = this.grid, key = (c, r) => r * g.w + c, c0 = toCell(p.x), r0 = toCell(p.z), shut = new Set(); for (const o of g.colliders) if (o.on && o.sight) shut.add(key(toCell(o.x), toCell(o.z)));
+    const seen = new Map([[key(c0, r0), 0]]), q = [[c0, r0, 0]]; for (let i = 0; i < q.length; i++) { const [c, r, d] = q[i]; if (d >= 15) continue; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = key(c + a, r + b); if (seen.has(k) || !floorAt(g, c + a, r + b) || (shut.has(k) && d > 0)) continue; seen.set(k, d + 1); q.push([c + a, r + b, d + 1]); } } return seen;
+  }
+  litFrom(p) { if (!this.reachT || this.time - this.reachT > 0.25 || this.time < this.reachT) { this.reachT = this.time || 0.001; this.reachMap = this.reachCells(); } return this.reachMap.has(toCell(p.z) * this.grid.w + toCell(p.x)); }
+
+  // Cheap visibility through the tile grid: any of a few sight lines that avoids rock and shut doors.
+  canSee(cam, p, r) {
+    const dx = p.x - cam.x, dz = p.z - cam.z, d = Math.hypot(dx, dz) || 1, nx = -dz / d, nz = dx / d, k = Math.min(r, 1.6);
+    for (const o of [0, k, -k, k * 0.5, -k * 0.5]) if (hasLOS(this.grid, cam.x, cam.z, p.x + nx * o - dx / d * Math.min(k, 0.9), p.z + nz * o - dz / d * Math.min(k, 0.9))) return true;
+    return false;
   }
 
   spawnSpec(spec) {
@@ -155,19 +173,20 @@ export class Level {
       const r = rand();
       if (f.style === 'earth') {
         if (rand() < 0.45) { const ro = P.roots(cell.c * 31 + cell.r, f.h); ro.position.set(cx, 0, cz); this.decor.add(ro); }
-        if (r < 0.3) { const rb = P.rubble(cell.c * 17 + cell.r, 4, 0.5); rb.position.set(cx + (rand() - 0.5), 0, cz + (rand() - 0.5)); this.decor.add(rb); }
+        if (r < 0.3) { const rb = P.rubble(cell.c * 17 + cell.r, 7, 0.55); rb.position.set(cx + (rand() - 0.5), 0, cz + (rand() - 0.5)); this.decor.add(rb); }
       } else if (f.style === 'brick') {
         if (r < 0.18 && walls.length) {
           const d = walls[Math.floor(rand() * walls.length)], o = { n: [0, -0.7], s: [0, 0.7], e: [0.7, 0], w: [-0.7, 0] }[d];
-          const obj = rand() < 0.5 ? P.rubble(cell.c * 5 + cell.r, 5, 0.3) : P.bonePile(cell.c * 9 + cell.r);
+          const obj = rand() < 0.5 ? P.rubble(cell.c * 5 + cell.r, 10, 0.4) : P.bonePile(cell.c * 9 + cell.r);
           obj.position.set(cx + o[0], 0, cz + o[1]); this.decor.add(obj);
         }
       } else if (f.style === 'hall' || f.style === 'stars') {
         if (r < 0.12 && walls.length) {
           const d = walls[Math.floor(rand() * walls.length)], o = { n: [0, -0.6], s: [0, 0.6], e: [0.6, 0], w: [-0.6, 0] }[d];
           const pick = rand();
-          const obj = pick < 0.45 ? P.jar(cell.c * 3 + cell.r) : pick < 0.7 ? P.tombFigure(cell.c + cell.r * 7) : P.rubble(cell.c + cell.r, 4, 0.35);
-          obj.position.set(cx + o[0], 0, cz + o[1]); this.decor.add(obj);
+          if (pick > 0.45 && pick < 0.72 && this.def.id !== 'menu') { this.figures.push({ type: 'figure', c: cell.c, r: cell.r, x: cx + o[0], z: cz + o[1], dir: { n: 's', s: 'n', e: 'w', w: 'e' }[d] }); continue; }
+          const obj = pick < 0.45 ? P.jar(cell.c * 3 + cell.r) : P.rubble(cell.c + cell.r, 9, 0.45);
+          obj.position.set(cx + o[0], 0, cz + o[1]); obj.rotation.y = rand() * 6; this.decor.add(obj);
         }
       }
     }
@@ -183,13 +202,15 @@ export class Level {
       const moon = new T.SpotLight(0x8fa8d0, 60, 22, 0.35, 0.8, 1.2);
       moon.position.set(x, 15.5, z); moon.target.position.set(x, 0, z);
       this.root.add(moon, moon.target);
-      if (!this.grid.entities.some((e) => e.type === 'ropeExit' && e.c === cell.c && e.r === cell.r)) { const rp = P.rope(15); rp.position.set(x + 0.3, 0, z - 0.2); this.root.add(rp); }
+      if (!this.grid.entities.some((e) => e.type === 'ropeExit' && e.c === cell.c && e.r === cell.r)) { const rp = P.rope(15); rp.position.set(x + 0.62, 0, z + 0.62); this.root.add(rp); }
     }
   }
 
   // ---------------------------------------------------------------- per-frame
   update(dt) {
     this.time += dt;
+    if (this.root.children.length !== this.childCount) { this.childCount = this.root.children.length; this.culler.scan(); }
+    this.culler.update(dt, this.game.engine.camera.position, this.game.settings.quality === 'low');
     for (let i = this.timers.length - 1; i >= 0; i--) {
       if (this.timers[i].t <= this.time) { const t = this.timers.splice(i, 1)[0]; t.fn(); }
     }
@@ -199,7 +220,7 @@ export class Level {
       .map((e) => ({ x: e.group.position.x, z: e.group.position.z, hw: e.radius * 0.75, hd: e.radius * 0.75 }));
     for (const e of this.entities) e.update(dt, this.time);
     if (this.navDirty) { this.nav = buildNav(this.grid); this.navDirty = false; }
-    this.beetles.update(dt);
+    this.beetles.update(dt); this.dread.update(dt);
     this.updateArrows(dt);
     this.updateFlares(dt);
     this.sand.update(dt);
@@ -236,7 +257,7 @@ export class Level {
 
   throwFlare(origin, vel) {
     const M = materials(), g = new T.Group();
-    const stick = P.cyl(g, 0.025, 0.025, 0.3, M.clothRed, 0, 0, 0, 8); stick.rotation.z = Math.PI / 2;
+    const stick = model('fp-flare'); stick.rotation.z = -Math.PI / 2; g.add(stick);
     const flame = makeFlame('flare', 0.35); flame.position.x = 0.16; g.add(flame);
     g.position.copy(origin);
     this.root.add(g);
@@ -309,10 +330,11 @@ class Sand {
     if (!cells.length) return;
     const x0 = Math.min(...cells.map((c) => c.c)) * CELL, x1 = (Math.max(...cells.map((c) => c.c)) + 1) * CELL;
     const z0 = Math.min(...cells.map((c) => c.r)) * CELL, z1 = (Math.max(...cells.map((c) => c.r)) + 1) * CELL;
-    const mat = materials().sandFloor.clone(); mat.vertexColors = false; mat.color.set(0xb8a47e);
-    mat.map = mat.map.clone(); mat.map.repeat.set((x1 - x0) / 2, (z1 - z0) / 2); mat.map.needsUpdate = true;
-    mat.normalMap = mat.normalMap.clone(); mat.normalMap.repeat.copy(mat.map.repeat); mat.normalMap.needsUpdate = true;
-    this.mesh = new T.Mesh(new T.PlaneGeometry(x1 - x0 - 0.02, z1 - z0 - 0.02, 16, 16), mat);
+    const mat = this.mat = shellMaterial('sand', { grime: 0.1, pom: 0 }), W = x1 - x0 - 0.02, D = z1 - z0 - 0.02, geo = new T.PlaneGeometry(W, D, 48, 48), P = geo.attributes.position, U = geo.attributes.uv, C = new Float32Array(P.count * 3).fill(1);
+    const pipes = L.grid.entities.filter((e) => e.type === 'sandPipe').map((e) => [e.x - (x0 + x1) / 2, (z0 + z1) / 2 - e.z]);
+    for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i); let h = 0.03 * Math.sin(x * 1.7) * Math.cos(y * 2.1); for (const [a, b] of pipes) h += 0.34 * Math.exp(-Math.hypot(x - a, y - b) * 2.1); P.setZ(i, h); U.setXY(i, x, y); }
+    geo.setAttribute('color', new T.BufferAttribute(C, 3)); geo.computeVertexNormals();
+    this.mesh = new T.Mesh(geo, mat);
     this.mesh.rotation.x = -Math.PI / 2; this.mesh.position.set((x0 + x1) / 2, 0.01, (z0 + z1) / 2);
     this.mesh.receiveShadow = true; this.mesh.visible = false;
     L.root.add(this.mesh);
@@ -331,7 +353,7 @@ class Sand {
       if (this.y === 0) { this.active = false; this.mesh.visible = false; this.snd?.stop(2); this.snd = null; }
     } else this.y += this.rate * dt * (1 + this.y * 0.3);
     this.mesh.position.y = this.y + 0.01;
-    this.mesh.material.map.offset.y += dt * 0.02;
+    this.mat.userData.u.uOff.value.y += dt * 0.03;
     const p = this.L.game.player;
     if (this.inside(p.pos.x, p.pos.z) && !this.draining && this.y > p.eyeHeight - 0.08) this.L.hurtPlayer(999, 0, '被流沙吞没');
   }

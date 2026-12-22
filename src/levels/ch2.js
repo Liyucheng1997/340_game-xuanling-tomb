@@ -82,9 +82,23 @@ export default {
     b: { type: 'bones', floor: ',' },
     Q: { type: 'pickup', floor: ',', item: 'treasure', model: 'bell', treasure: { id: 'c2t3', name: '青铜甬钟', desc: '钟体布满乳钉，轻轻一敲，嗡鸣在殉葬坑里回荡了很久。' } },
   },
+  extra: [
+    { type: 'figure', kind: 'soldier', dir: 'e', at: [[9, 13, { ox: -0.4 }], [9, 14, { ox: -0.4 }], [9, 18, { ox: -0.4 }], [9, 19, { ox: -0.4 }]] },
+    { type: 'figure', kind: 'soldier', dir: 'w', at: [[19, 13, { ox: 0.4 }], [19, 14, { ox: 0.4 }], [19, 18, { ox: 0.4 }], [19, 19, { ox: 0.4 }]] },
+    { type: 'figure', kind: 'attendant', dir: 's', at: [[12, 12, { oz: -0.3 }], [16, 12, { oz: -0.3 }]], creep: true, solid: false },
+    { type: 'figure', kind: 'attendant', dir: 'n', at: [[12, 20, { oz: 0.3 }], [16, 20, { oz: 0.3 }]] },
+    { type: 'figure', kind: 'attendant', dir: 's', at: [[2, 13], [4, 19, { dir: 'n' }]] },
+    { type: 'model', name: 'skullwall', yaw: Math.PI, oz: -0.92, at: [[18, 1], [19, 1], [20, 1], [21, 1], [23, 1], [24, 1], [25, 1], [26, 1]] },
+    { type: 'model', name: 'horse', at: [[24, 5, { yaw: 0.4 }], [20, 5, { yaw: 2.2, oz: 0.3 }]] },
+    { type: 'model', name: 'skeleton-crawl', at: [[21, 4, { yaw: -1.7 }], [26, 4, { yaw: 1.1 }]] },
+    { type: 'model', name: 'skeleton-armor', at: [[18, 5, { yaw: 0.8 }], [27, 2, { yaw: 2.4 }]] },
+    { type: 'model', name: 'handbone', at: [[22, 2, { y: -3.95 }], [22, 5, { y: -3.95, yaw: 1 }], [24, 2, { rz: 0.2 }]] },
+  ],
   setup(L) {
     L.objective('查看前殿');
     L.after(1, () => L.say('（前殿比想象的还大。四个角落里……蹲着什么东西。）', 5));
+    // The attendants by the north wall creep closer whenever your back is turned.
+    L.after(28, () => { if (!L.flags.beasts) L.say('（那两尊侍女俑……刚才是站在那儿的吗？）', 5); });
     const statues = ['sN', 'sS', 'sW', 'sE'];
     L.on('door:locked:zhongshi', () => {
       if (L.game.player.has('tiger')) return;
@@ -96,6 +110,8 @@ export default {
         L.flags.beasts = true;
         L.sfx('lever'); L.shake(0.3);
         L.say('（咔哒——石门深处传来机括咬合的声音。）', 4);
+        for (const f of L.entities) if (f.type === 'figure') { f.yaw = 0; f.head.rotation.y = f.head.rotation.z = 0; f.still = true; } // every head snaps back to the front
+        L.sfx('stone-turn', { volume: 1 });
         L.objective(L.game.player.has('tiger') ? '把虎符嵌进中室石门' : '到东边的殉葬坑找回虎符');
       }
     });

@@ -37,6 +37,11 @@ kbd {
 /* ---------------------------------------------------------------- loading */
 #loading { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #000; color: var(--muted); letter-spacing: 6px; font-size: 14px; z-index: 60; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 1px solid #c8a45e33; border-top-color: var(--gold); animation: spin 1.2s linear infinite; }
+#loading .loadseal { font: 400 64px/1 var(--brush); color: var(--paper); width: 104px; height: 104px; display: grid; place-items: center; background: #8d2016; border-radius: 6px; letter-spacing: 0; box-shadow: 0 0 60px #a3261a66; animation: sealglow 2.4s ease-in-out infinite; }
+#loading .loadline { width: 260px; height: 1px; background: #c8a45e2a; overflow: hidden; }
+#loading .loadline i { display: block; height: 100%; background: var(--gold2); transform: scaleX(0); transform-origin: 0 50%; transition: transform .25s; box-shadow: 0 0 10px var(--gold); }
+#loading small { letter-spacing: 2px; font-size: 11px; opacity: .6; }
+@keyframes sealglow { 50% { box-shadow: 0 0 90px #a3261aaa; filter: brightness(1.15); } }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------------------------------------------------------------- HUD */

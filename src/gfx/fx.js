@@ -184,15 +184,17 @@ export class LightPool {
   }
   add(src) {
     const s = { position: src.position || new T.Vector3(), color: new T.Color(src.color ?? 0xffaa55), intensity: src.intensity ?? 20, distance: src.distance ?? 10,
-      flicker: src.flicker ?? 0.2, enabled: src.enabled ?? true, seed: Math.random() * 100, priority: src.priority ?? 1, level: 0 };
+      flicker: src.flicker ?? 0.2, enabled: src.enabled ?? true, seed: Math.random() * 100, priority: src.priority ?? 1, halo: src.halo ?? 1, level: 0 };
     this.sources.add(s);
     return s;
   }
   remove(s) { this.sources.delete(s); }
   clear() { this.sources.clear(); for (const l of this.lights) { l.intensity = 0; l.userData.src = null; } }
-  update(cam, time, dt) {
+  update(cam, time, dt, reach = null) {
     const ranked = [];
     for (const s of this.sources) {
+      // Lights behind shut doors or far around corners must not bleed through masonry.
+      if (reach && !reach(s.position)) { s.level = Math.max(0, s.level - dt * 3); if (s.level <= 0) continue; } else s.reached = true;
       if (!s.enabled) { s.level = Math.max(0, s.level - dt * 4); if (s.level <= 0) continue; }
       const d = s.position.distanceTo(cam);
       if (d > s.distance + 18) continue;
@@ -209,7 +211,7 @@ export class LightPool {
     for (const l of this.lights) {
       const s = l.userData.src;
       if (!s) { l.intensity = 0; continue; }
-      if (s.enabled) s.level = Math.min(1, s.level + dt * 4);
+      if (s.enabled && (!reach || reach(s.position))) s.level = Math.min(1, s.level + dt * 3);
       l.userData.fade = Math.min(1, (l.userData.fade || 0) + dt * 5);
       const fl = 1 + (Math.sin(time * 11 + s.seed) * 0.5 + Math.sin(time * 23.7 + s.seed * 2) * 0.3 + Math.sin(time * 5.1 + s.seed) * 0.2) * s.flicker;
       l.position.copy(s.position); l.color.copy(s.color); l.distance = s.distance;

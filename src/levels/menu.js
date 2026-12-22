@@ -4,6 +4,8 @@ export default {
   map: [
     '###########',
     '#*********#',
+    '#*********#',
+    '#*********#',
     '#*A*****B*#',
     '#*********#',
     '#****Z****#',
@@ -22,5 +24,13 @@ export default {
     Z: { type: 'coffin', floor: '*', style: 'black', star: '玄陵', content: 'empty', oz: 1 },
     Y: { type: 'candles', floor: '*', oz: 1.2 },
   },
-  start: { c: 5, r: 7 },
+  start: { c: 5, r: 9 },
+  extra: [
+    { type: "bronzetree", at: [[5, 2]], yaw: 0.3 },
+    { type: 'light', at: [[4, 3, { ox: -1.2 }]], y: 1.6, color: 0x5dffc4, intensity: 42, distance: 14 },
+    { type: 'light', at: [[7, 2]], y: 5, color: 0x3f8f7a, intensity: 40, distance: 13 },
+    { type: 'model', name: 'loot-mojin', at: [[5, 7, { ox: -0.45, oz: 0.55 }]], yaw: 0.6, scale: 1.6 },
+    { type: 'figure', kind: 'attendant', still: true, at: [[3, 5, { dir: 'e' }], [7, 5, { dir: 'w' }]], solid: false },
+    { type: 'figure', kind: 'soldier', still: true, at: [[2, 7, { dir: 'e' }], [8, 7, { dir: 'w' }]], solid: false },
+  ],
 };

@@ -1,11 +1,14 @@
 import './style.css';
 import { Game } from './game/game.js';
+import { loadModels } from './world/models.js';
 
 // Let the loading text paint before the procedural textures are generated.
-setTimeout(() => {
+setTimeout(async () => {
   const canvas = document.getElementById('scene');
   let game;
   try {
+    const bar = document.getElementById('loadbar'), pct = document.getElementById('loadpct');
+    await loadModels((k) => { if (bar) bar.style.transform = `scaleX(${k})`; if (pct) pct.textContent = Math.round(k * 100) + '%'; });
     game = new Game(canvas);
   } catch (err) {
     document.getElementById('ui').innerHTML = '<div id="loading">无法启动三维场景。请使用支持 WebGL 2 的桌面浏览器，并开启硬件加速。</div>';
@@ -31,6 +34,7 @@ setTimeout(() => {
       press(code) { game.input.pressed.add(code); game.input.keys.add(code); game.tick(1 / 60, false); game.input.keys.delete(code); },
       click() { game.input.clicked.add(0); game.tick(1 / 60, false); },
     };
+    window.__ready = true;
     const q = new URLSearchParams(location.search);
     if (q.has('ch')) window.__dev.go(Number(q.get('ch')));
   }
